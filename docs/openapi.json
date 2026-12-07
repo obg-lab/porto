@@ -1,0 +1,328 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Porto REST API",
+    "version": "0.1.0",
+    "description": "The administrative API manages user accounts and their administrative access, not access to community resources. User operations require a Bearer JWT and use the account's current group on each request. An owner can manage other owners and all non-owners. A community_admin can manage non-owners only and can assign member or community_admin. A member has no administrative access. No one can delete their own account; owners cannot edit or demote themselves. At least one owner must remain."
+  },
+  "servers": [{ "url": "http://localhost:3000", "description": "Local development. Use your installation's BETTER_AUTH_URL for other environments." }],
+  "security": [{ "AdminBearer": [] }],
+  "tags": [
+    { "name": "Authentication", "description": "Issue administrative access tokens." },
+    { "name": "Users", "description": "Manage accounts and assign administrative groups." }
+  ],
+  "paths": {
+    "/api/admin/auth/login": {
+      "post": {
+        "operationId": "adminLogin",
+        "tags": ["Authentication"],
+        "summary": "Sign in as an administrator",
+        "description": "Authenticate an owner or community_admin with email and password. The API does not set a session cookie or issue a refresh token. Sign in again after expiration.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/LoginRequest" },
+            "example": { "email": "owner@example.test", "password": "your-seeded-password" }
+          } }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in. Use accessToken in the Authorization: Bearer header.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResult" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/InvalidCredentials" },
+          "403": { "$ref": "#/components/responses/Forbidden", "description": "The credentials are valid but the account is a member." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "listAdminUsers",
+        "tags": ["Users"],
+        "summary": "List user accounts",
+        "description": "Returns users ordered by email. A community_admin does not see owners in the list.",
+        "responses": {
+          "200": {
+            "description": "Accounts visible to the caller.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserList" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createAdminUser",
+        "tags": ["Users"],
+        "summary": "Create a user account",
+        "description": "Only an owner can create another owner.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/CreateUserRequest" },
+            "example": { "name": "Example Member", "email": "member@example.test", "password": "example-password-not-for-use", "group": "member" }
+          } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/UserResult", "description": "The account was created." },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/EmailInUse" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/users/{id}": {
+      "parameters": [{
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Stable user ID returned by the API.",
+        "schema": { "type": "string", "minLength": 1 }
+      }],
+      "get": {
+        "operationId": "getAdminUser",
+        "tags": ["Users"],
+        "summary": "Read a user account",
+        "responses": {
+          "200": { "$ref": "#/components/responses/UserResult" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/UserNotFound", "description": "The account does not exist or is an owner requested by a community_admin." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateAdminUser",
+        "tags": ["Users"],
+        "summary": "Edit a user account or change its group",
+        "description": "Only an owner can grant ownership or edit or demote another owner. Owners cannot edit themselves. Password changes are not supported.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/UpdateUserRequest" },
+            "example": { "group": "community_admin" }
+          } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/UserResult", "description": "The updated account." },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/UserNotFound" },
+          "409": { "$ref": "#/components/responses/UpdateConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteAdminUser",
+        "tags": ["Users"],
+        "summary": "Delete a user account",
+        "description": "Self-deletion is forbidden. Only another owner may delete an owner, and at least one owner must remain.",
+        "responses": {
+          "204": {
+            "description": "The account was deleted. No response body.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/DeleteForbidden" },
+          "404": { "$ref": "#/components/responses/UserNotFound" },
+          "409": { "$ref": "#/components/responses/LastOwner" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "AdminBearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    },
+    "headers": {
+      "NoStore": { "description": "The response must not be stored in caches.", "schema": { "type": "string", "const": "no-store" } },
+      "BearerChallenge": { "description": "The API requires a valid Bearer token.", "schema": { "type": "string", "const": "Bearer" } }
+    },
+    "schemas": {
+      "Group": { "type": "string", "enum": ["owner", "community_admin", "member"] },
+      "Name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Length is checked after trimming surrounding whitespace." },
+      "Email": { "type": "string", "format": "email", "maxLength": 254, "description": "Trimmed and lowercased before validation and lookup." },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "additionalProperties": false,
+        "properties": {
+          "email": { "$ref": "#/components/schemas/Email" },
+          "password": { "type": "string", "format": "password", "minLength": 1, "maxLength": 128, "writeOnly": true }
+        }
+      },
+      "LoginResult": {
+        "type": "object",
+        "required": ["accessToken", "tokenType", "expiresIn"],
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": { "type": "string", "description": "Signed administrative JWT." },
+          "tokenType": { "type": "string", "const": "Bearer" },
+          "expiresIn": { "type": "integer", "minimum": 60, "maximum": 3600, "description": "Token lifetime in seconds, set by ADMIN_JWT_TTL_SECONDS.", "examples": [900] }
+        }
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": ["name", "email", "password", "group"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "#/components/schemas/Name" },
+          "email": { "$ref": "#/components/schemas/Email" },
+          "password": { "type": "string", "format": "password", "minLength": 12, "maxLength": 128, "writeOnly": true },
+          "group": { "$ref": "#/components/schemas/Group" }
+        }
+      },
+      "UpdateUserRequest": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "#/components/schemas/Name" },
+          "email": { "$ref": "#/components/schemas/Email" },
+          "group": { "$ref": "#/components/schemas/Group" }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": ["id", "name", "email", "group"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "description": "Stable across email changes." },
+          "name": { "$ref": "#/components/schemas/Name" },
+          "email": { "$ref": "#/components/schemas/Email" },
+          "group": { "$ref": "#/components/schemas/Group" }
+        },
+        "examples": [{ "id": "0cdf4bb4-580e-414d-a127-757ce2d65f6d", "name": "Example Member", "email": "member@example.test", "group": "member" }]
+      },
+      "UserResult": {
+        "type": "object", "required": ["user"], "additionalProperties": false,
+        "properties": { "user": { "$ref": "#/components/schemas/User" } }
+      },
+      "UserList": {
+        "type": "object", "required": ["users"], "additionalProperties": false,
+        "properties": { "users": { "type": "array", "items": { "$ref": "#/components/schemas/User" } } }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "type": "string", "description": "Machine-readable error code." },
+              "message": { "type": "string", "description": "Human-readable error message." }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "UserResult": {
+        "description": "The requested account.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserResult" } } }
+      },
+      "InvalidInput": {
+        "description": "Malformed JSON or invalid fields (`invalid_input`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "invalid_input", "message": "Invalid request body." } }
+        } }
+      },
+      "InvalidCredentials": {
+        "description": "Incorrect email or password (`invalid_credentials`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "invalid_credentials", "message": "Invalid credentials." } }
+        } }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid, or expired Bearer token, or token for a deleted account (`unauthorized`).",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+          "WWW-Authenticate": { "$ref": "#/components/headers/BearerChallenge" }
+        },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "unauthorized", "message": "A valid Bearer token is required." } }
+        } }
+      },
+      "Forbidden": {
+        "description": "The caller's current group or the target account does not allow this operation (`forbidden`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "forbidden", "message": "Operation not allowed." } }
+        } }
+      },
+      "DeleteForbidden": {
+        "description": "Insufficient permissions (`forbidden`) or attempted self-deletion (`self_delete`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "examples": {
+            "notAllowed": { "value": { "error": { "code": "forbidden", "message": "Operation not allowed." } } },
+            "selfDelete": { "value": { "error": { "code": "self_delete", "message": "You cannot delete your own account." } } }
+          }
+        } }
+      },
+      "UserNotFound": {
+        "description": "The requested user was not found (`user_not_found`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "user_not_found", "message": "User not found." } }
+        } }
+      },
+      "EmailInUse": {
+        "description": "The email is in use by another account (`email_in_use`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "email_in_use", "message": "Email is already in use." } }
+        } }
+      },
+      "UpdateConflict": {
+        "description": "The email is already in use (`email_in_use`) or the change would remove the last owner (`last_owner`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "examples": {
+            "emailInUse": { "value": { "error": { "code": "email_in_use", "message": "Email is already in use." } } },
+            "lastOwner": { "value": { "error": { "code": "last_owner", "message": "At least one owner must remain." } } }
+          }
+        } }
+      },
+      "LastOwner": {
+        "description": "The operation would remove the last owner (`last_owner`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "last_owner", "message": "At least one owner must remain." } }
+        } }
+      },
+      "InternalError": {
+        "description": "Unexpected error inside the API handler (`internal_error`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "example": { "error": { "code": "internal_error", "message": "Internal server error." } }
+        } }
+      }
+    }
+  }
+}
