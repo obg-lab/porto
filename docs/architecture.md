@@ -1,46 +1,76 @@
-# Arquitetura e stack
+# Architecture and technology stack
 
-## Decisões e hipóteses
+## Decisions and assumptions
 
-| Tema | Direção inicial |
+| Area | Initial direction |
 | --- | --- |
-| Persistência | **Turso/libSQL** é o banco do MVP. PostgreSQL deixa de ser requisito. Um único dialeto e um conjunto de migrations. |
-| Camada de dados | **Drizzle** é a escolha inicial. Validar o driver HTTP e as operações atômicas necessárias no runtime alvo. |
-| Web | Next.js, TypeScript e Tailwind CSS partem do scaffold atual. |
-| Deploy | OpenNext/Azion é o primeiro alvo de validação. Evitar depender de processos long-running e validar separadamente uma opção self-hosted sem Azion. |
-| Autenticação | Better Auth é candidato para identidade, sessões e contas. Adoção depende de validar o runtime e a persistência. |
-| Federação | Avaliar primeiro um provedor OIDC maduro no runtime alvo. Um módulo próprio não é a escolha padrão. |
-| Instalação | Uma instalação por comunidade. Sem multi-tenancy completo no MVP. |
+| Application shape | One modular monolith: one application and one deployable unit for the MVP, with explicit module boundaries so modules can be extracted later if needed. |
+| Persistence | **Turso/libSQL** is the MVP database. PostgreSQL is no longer a requirement. Use one dialect and one set of migrations. |
+| Data layer | **Drizzle** is the initial choice. Verify the HTTP driver and required atomic operations in the target runtime. |
+| Web | The current starter uses Next.js, TypeScript, and Tailwind CSS. |
+| Deployment | OpenNext on Azion is the first target to validate. Avoid relying on long-running processes and separately verify a self-hosted setup that does not require Azion. |
+| Authentication | Administrators and members share one authentication system. Better Auth remains a candidate, subject to runtime and persistence validation. |
+| Federation | Evaluate a mature OIDC provider in the target runtime first. A custom implementation is not the default. |
+| Installation | One installation per community. Full multi-tenancy is outside the MVP. |
 
-[libSQL](https://github.com/tursodatabase/libsql) deriva de SQLite. Usar HTTP ou Drizzle não torna as migrations portáveis para PostgreSQL. Para self-hosting, ainda é preciso validar instalação, migrations e backup/restauração sem depender de conta em serviço gerenciado.
+[libSQL](https://github.com/tursodatabase/libsql) is derived from SQLite. Neither HTTP nor Drizzle makes migrations portable to PostgreSQL. For self-hosting, verify installation, migrations, backups, and restores without relying on a managed service account.
 
-## Fronteiras do monorepo
+## Modular monolith
 
-O scaffold ainda não é um monorepo. A evolução prevista separa aplicações, serviços e pacotes (`apps/`, `services/`, `packages/`) conforme surjam responsabilidades reais. Auth, Admin e OIDC podem começar no mesmo deploy, com rotas e fronteiras lógicas distintas; a topologia abaixo é uma direção, não uma lista de apps a criar agora.
+Start with a single application and deployment. Organize code around capabilities such as identity, membership and access, federation, and integrations. Each module owns its business rules and persistence access and exposes explicit interfaces for other modules. Do not import another module's internals or access its tables directly. Keep HTTP, UI, and persistence details out of domain rules.
 
-| Superfície | Responsabilidade e isolamento |
+Server Actions and REST handlers are separate entry points to the same application use cases. Call those use cases in-process; do not introduce internal HTTP calls, separate services, or separate databases just to prepare for a possible split. Extract a module only when a concrete operational need justifies it.
+
+| Surface | Responsibilities and isolation |
 | --- | --- |
-| Auth | Cadastro, login, logout e recuperação de conta. Sessões seguras, rate limits e proteção contra abuso. |
-| Admin | Membros, grupos, roles, entitlements, clients e integrações. RBAC, MFA para administradores e auditoria das ações sensíveis. |
-| OIDC | Discovery, JWKS, autorização, troca de tokens e UserInfo. Não depende do painel Admin estar disponível. |
-| Portal do membro (futuro) | Perfil, status de acesso e links para as plataformas integradas; branding próprio da comunidade. |
-| Billing (futuro) | Checkout e portal de pagamento. Stripe é candidato inicial; Lemon Squeezy, posterior. Uma falha no billing não deve impedir login. |
-| Webhooks e jobs (futuro) | Validar assinaturas, deduplicar eventos e processar tarefas assíncronas com retries, sem depender de um processo permanente no runtime web. |
+| Auth | Shared identity, credentials, and session handling for administrators and members. Registration, sign-in, sign-out, account recovery, rate limits, and abuse protection. |
+| Admin | Members, groups, roles, entitlements, OIDC clients, and integrations. RBAC, MFA for administrators, and auditing of sensitive actions. |
+| OIDC | Discovery, JWKS, authorization, token exchange, and UserInfo. No dependency on the admin UI; shares the initial deployment. |
+| Member portal (future) | Profile, access status, and links to integrated platforms, with community branding. |
+| Billing (future) | Checkout and customer portal. Stripe is the initial candidate; Lemon Squeezy may follow. A billing outage should not block sign-in. |
+| Webhooks and jobs (future) | Verify signatures, deduplicate events, and run asynchronous jobs with retries without relying on a long-running web process. |
 
-As fronteiras permitem separar domínios, deploy, logs, cache, firewall, WAF e rate limits quando necessário. Mantenha o issuer canônico e estável desde o primeiro teste com um client externo, independentemente de onde Auth e OIDC forem executados.
+Use route-specific cache and security policies within the shared deployment where supported. These boundaries leave room to separate deployments later without changing the public contracts. Use a canonical, stable issuer from the first external client test.
 
-## Contrato OIDC a validar
+## Shared authentication, separate authorization
+
+Authentication establishes who is signed in, not what they can do. Administrators and members use the same account system. Different entry points or branding do not imply separate accounts or authentication systems.
+
+- **Administrative permissions** are granted explicitly. Check the required permission for each administrative operation, including protected reads, on the server. Member registration, groups, plans, and resource entitlements do not confer administrative permissions.
+- **Member access** is determined separately by membership and resource entitlements. An administrative role does not implicitly grant access to member-only resources. The same account may have both kinds of access if authorized independently.
+- Enforce these rules consistently in protected pages, Server Actions, and REST handlers through shared authorization policies. Deny access by default; hiding an admin menu or button is not an authorization check.
+- Keep Porto administrative permissions out of claims sent to connected member resources. Map only the member claims needed by each integration.
+
+## REST API
+
+- Expose resource-oriented REST endpoints for programmatic consumers and integrations. Use HTTP methods and status codes consistently, with a consistent error format.
+- Keep request handling stateless: each request carries the context needed to authenticate and authorize it. Requests must not rely on instance affinity or in-memory state from earlier requests. Persist durable state in the appropriate backing store.
+- Keep REST handlers thin: validate input, establish the caller's identity and permissions, invoke the application use case, and map its result to HTTP.
+- OIDC/OAuth 2.0 endpoints and provider webhooks follow their protocol contracts rather than the resource-oriented REST conventions.
+
+## Frontend BFF and caching
+
+- Use Next.js Server Actions as the backend-for-frontend (BFF) for browser-initiated operations. For initial page reads, Server Components can call the same server-only query functions directly. Neither path should call the monolith's own REST API over HTTP.
+- Do not call Porto's REST API or third-party APIs directly from browser code. The browser invokes Server Actions for application operations; standard navigation and OIDC redirects are not direct API calls by the frontend.
+- Validate untrusted input and check authentication and authorization on the server for each protected operation. Return only the data the UI needs.
+- Cache server-side reads when the data can safely be reused. Define the cache scope and freshness policy, and invalidate affected data after successful writes, regardless of the entry point. Do not place sessions, tokens, or member-specific responses in shared caches or use stale data to authorize access.
+
+## OIDC contract to validate
+
+For single sign-on, a forum or course platform acts as an OIDC client: it relies on Porto to identify the member, then enforces access to its own content. Discourse is the first integration to validate.
+
+For a protected API or a compatible Model Context Protocol (MCP) server, the goal is OAuth 2.0 authorization: a client presents an access token on the member's behalf, and the resource server validates it and checks permission for the requested operation. This is a future use case beyond the Discourse sign-in milestone.
 
 - Discovery: `/.well-known/openid-configuration`; JWKS: `/oauth/jwks.json`.
-- Authorization Code Flow: `/oauth/authorize`, `/oauth/token`; UserInfo: `/oauth/userinfo`. Revogação e refresh tokens ficam sujeitos à necessidade validada.
-- Discovery e JWKS são públicos e cacheáveis conforme a política de rotação de chaves. Sessão, token e UserInfo não devem usar cache compartilhado. No spike da Azion, confira se a regra genérica do scaffold para arquivos `.json` encaminha corretamente o JWKS dinâmico.
-- Use validação estrita de redirect URIs, PKCE e consumo atômico de códigos de uso único. As chaves de assinatura não podem depender da memória de uma instância; a rotação deve preservar a validação de tokens ainda válidos. Não registre tokens, segredos ou códigos nos logs.
-- `sub` deve ser estável e não derivar do email. Considere `email`, `email_verified`, `name` e `preferred_username` conforme escopos e necessidade. `roles`, `groups`, `entitlements` e `plan` são claims de negócio, liberadas por client, não emitidas por padrão para todos.
+- Authorization Code Flow: `/oauth/authorize`, `/oauth/token`; UserInfo: `/oauth/userinfo`. Add revocation and refresh tokens only if a use case requires them.
+- Discovery and JWKS are public and can be cached according to the key rotation policy. Keep session, token, and UserInfo responses out of shared caches. In the Azion spike, check whether the starter's generic `.json` rule routes requests to the dynamic JWKS endpoint correctly.
+- Use strict redirect URI validation, PKCE, and atomic redemption of single-use codes. Signing keys must not rely on a single instance's memory. Key rotation must preserve the ability to validate unexpired tokens. Do not log tokens, secrets, or codes.
+- Keep `sub` stable and independent of email. Consider `email`, `email_verified`, `name`, and `preferred_username` based on scope and need. `roles`, `groups`, `entitlements`, and `plan` are application-specific claims. Release them per client rather than sending them to every client by default.
 
-## Domínio e integrações
+## Domain model and integrations
 
-Separe identidade e sessão (`users`, `accounts`, `sessions`) do vínculo comunitário (`members`) e das regras de acesso (grupos, roles e entitlements). Planos representam ofertas, assinaturas representam estado comercial, e entitlements representam acessos efetivos. Comece com concessões manuais; defina como mudanças comerciais afetam acessos antes de integrar pagamentos. O modelo de relacionamento ainda precisa de ADR próprio.
+Keep identity and sessions (`users`, `accounts`, `sessions`) separate from community membership (`members`) and access rules (groups, roles, and entitlements). Plans describe what is offered, subscriptions track billing status, and entitlements describe what a member can actually access. Start with manual grants and define how billing changes affect access before integrating payments. Record the entity relationships in a dedicated ADR.
 
-As regras de acesso devem ser compartilhadas sem depender de uma interface específica. Um snapshot de acesso só entra se a medição justificar. Mapeamento de grupos e particularidades do Discourse devem ficar no adapter da integração, não no núcleo. Moodle e Frappe LMS são candidatos para a segunda fase; WordPress, Ghost e aplicações próprias vêm depois.
+Share access rules across interfaces without coupling them to any one interface. Add an access snapshot only if measurements justify it. Group mapping and other Discourse-specific behavior belong in the integration adapter, not the core. Moodle and Frappe LMS are candidates for the second phase; WordPress, Ghost, and custom applications come later.
 
-Persista eventos de segurança quando a operação exigir auditoria durável. Adie enriquecimento, exportação e envio de emails para fora das rotas críticas de login e token.
+Persist security events when an operation requires a durable audit trail. Keep enrichment, exports, and email delivery off the critical paths for sign-in and token exchange.
