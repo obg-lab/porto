@@ -1,0 +1,34 @@
+{
+  "skills": {
+    "create-verification-skill": {
+      "commit": "eae858f3b0c8f6feb1cc2b37095d13133261fc58",
+      "computedHash": "31c6b5b22baa59f8963c21acef73ff225d557dc76b01465ea41abc870607c9de",
+      "skillPath": "harness/pstack/claude-code/skills/create-verification-skill/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "63469aab280ac4e0829ef97f85f7a224c85569ca",
+      "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "ui-sdk": {
+      "commit": "297061b8a9c64d8fb01641999196f936fcbf3da8",
+      "computedHash": "1528778f4a86bf0550a44ccb18d69b2ecbbaef0f6ca528e5a23bbd77f2a7c87e",
+      "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
+      "source": "vercel-labs/ui",
+      "sourceType": "github"
+    },
+    "xp": {
+      "commit": "fbed5846b8cd93e2285466c60042dd96a289dae5",
+      "computedHash": "28986e808b0a6b31e9dd5003d4a134bd70e341dba12540f5719c41cedffad9b0",
+      "ref": "main",
+      "skillPath": "skills/xp/SKILL.md",
+      "source": "egermano/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
