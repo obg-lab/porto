@@ -9,7 +9,7 @@
 | Data layer | **Drizzle** is the initial choice. Verify the HTTP driver and required atomic operations in the target runtime. |
 | Web | The current starter uses Next.js, TypeScript, and Tailwind CSS. |
 | Deployment | OpenNext on Azion is the first target to validate. Avoid relying on long-running processes and separately verify a self-hosted setup that does not require Azion. |
-| Authentication | Administrators and members share one authentication system. Better Auth remains a candidate, subject to runtime and persistence validation. |
+| Authentication | Administrators and members share one identity system. [Spec 001](specs/001-admin-api.md) uses Better Auth credentials and stateless Bearer JWTs for the admin API, verified locally. Member sign-in and target-runtime validation are still pending. |
 | Federation | Evaluate a mature OIDC provider in the target runtime first. A custom implementation is not the default. |
 | Installation | One installation per community. Full multi-tenancy is outside the MVP. |
 

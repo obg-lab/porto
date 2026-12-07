@@ -1,6 +1,6 @@
 # Initial roadmap
 
-The first product milestone validates identity and access in Discourse without automated billing. The items below are planned work; the starter does not establish that Porto runs on Azion.
+The first product milestone validates identity and access in Discourse without automated billing. [Spec 001: Administrative authentication and user API](specs/001-admin-api.md) is implemented and verified against local libSQL. It does not establish that Porto runs on Azion or that the remote database transactions meet the same guarantees.
 
 ## Technical spikes in order
 
