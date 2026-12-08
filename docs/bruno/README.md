@@ -1,0 +1,22 @@
+# Porto API — Bruno collection
+
+Start Porto using the [local setup instructions](../../README.md#run-the-admin-api-locally). In Bruno, choose **Open Collection** and select `docs/bruno`.
+
+1. Select the **Local** environment. Set `adminEmail` and the secret `adminPassword` to the credentials of a local `owner` or `community_admin`. Set the secret `testUserPassword` to a password of 12–128 characters.
+2. Run **Admin login**. It captures the bearer token in a runtime variable for subsequent requests. Run it again if the token expires.
+3. Run **List users**, then **Create test member**. The create request generates a fresh test email and captures the new user's ID. Use **Get test member**, **Update test member**, and **Delete test member** in that order. Delete removes the test account created by the collection.
+4. **OIDC discovery** and **OIDC signing keys** do not require login. To use **Register OIDC client**, first add the exact `backchannelLogoutUri` from the **Local** environment (`https://app.example.com/oidc/backchannel-logout`) to `OIDC_BACKCHANNEL_LOGOUT_URLS` in `.env` and restart Porto. The default receiver is a placeholder, not a working logout endpoint. Each successful registration leaves a client in the database and shows its secret only in the creation response. Use a disposable local database for repeated runs.
+
+The collection does not automate browser SSO. See [Spec 002](../specs/002-federated-sign-in.md) for the browser flow and federated logout behavior.
+
+If Porto is running on a different port, change `baseUrl` in **Local** so all requests use the same server. Keep credentials in the environment's secret fields, not in a request's **Vars** tab, which saves them in the `.bru` file. Request-level login overrides take precedence over the environment. A `400 invalid_input` means Porto rejected the JSON before checking credentials; a `401 invalid_credentials` means it checked them and did not authenticate the account. For client registration, the common `400` causes are an unlisted `backchannelLogoutUri` and an HTTP redirect URI (production accepts HTTPS only). Copy the response's `X-Request-Id` and look it up in the server logs to see the rejected field.
+
+With the Bruno CLI installed, run the collection from `docs/bruno`. This example skips client registration:
+
+```sh
+bru run --env Local --bail --exclude-tags oidc-registration \
+  --env-var "adminPassword=$PORTO_OWNER_PASSWORD" \
+  --env-var "testUserPassword=$PORTO_TEST_USER_PASSWORD"
+```
+
+Set both shell variables before running the command; the CLI does not load secrets stored in the desktop app. Override `adminEmail` with `--env-var` if your local account uses a different address. Do not commit passwords, tokens, client secrets, or exported responses.

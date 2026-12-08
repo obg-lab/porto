@@ -1,0 +1,29 @@
+meta {
+  name: Update test member
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/users/{{userId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "Updated Bruno Test Member"
+  }
+}
+
+tests {
+  test("Updates the test member's name", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.user.id).to.equal(bru.getVar("userId"));
+    expect(res.body.user.name).to.equal("Updated Bruno Test Member");
+  });
+}

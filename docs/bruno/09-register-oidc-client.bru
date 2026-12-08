@@ -1,0 +1,45 @@
+meta {
+  name: Register OIDC client
+  type: http
+  seq: 9
+  tags: [
+    oidc-registration
+  ]
+}
+
+docs {
+  # Before running
+
+  Add the exact `backchannelLogoutUri` value to `OIDC_BACKCHANNEL_LOGOUT_URLS` in `.env` and restart Porto. The server rejects an unlisted URL with `400 invalid_input`.
+
+  The default redirect URI uses HTTPS so the request also works against a production build. For a real browser flow with `pnpm dev`, set `oidcRedirectUri` to an HTTP loopback URL such as `http://localhost:3000/oidc-test-callback`; production rejects HTTP loopback redirects.
+
+  For the MCP POC, use `allowedScopes: ["mcp:tools"]` and add `resources: ["http://localhost:3333/mcp"]` to the JSON. Use the test client's exact callback `http://127.0.0.1:4100/callback`, and approve the resource and account in Porto first. See `docs/specs/003-mcp-oauth.md`.
+}
+
+post {
+  url: {{baseUrl}}/api/admin/oidc/clients
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno OIDC Client",
+    "redirectUris": ["{{oidcRedirectUri}}"],
+    "allowedScopes": ["openid"],
+    "backchannelLogoutUri": "{{backchannelLogoutUri}}"
+  }
+}
+
+tests {
+  test("Registers the client and returns its one-time secret", () => {
+    expect(res.status).to.equal(201);
+    expect(res.body.client_id).to.be.a("string").and.not.be.empty;
+    expect(res.body.client_secret).to.be.a("string").and.not.be.empty;
+  });
+}

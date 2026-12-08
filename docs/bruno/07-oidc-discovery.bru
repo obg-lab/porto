@@ -1,0 +1,19 @@
+meta {
+  name: OIDC discovery
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/.well-known/openid-configuration
+  body: none
+  auth: none
+}
+
+tests {
+  test("Publishes OIDC discovery and the JWKS URL", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.issuer).to.equal(bru.getEnvVar("baseUrl"));
+    expect(res.body.jwks_uri).to.equal(`${res.body.issuer}/oauth/jwks.json`);
+  });
+}

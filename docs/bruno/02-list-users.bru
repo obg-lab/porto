@@ -1,0 +1,22 @@
+meta {
+  name: List users
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/admin/users
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("Lists visible accounts", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.users).to.be.an("array");
+  });
+}

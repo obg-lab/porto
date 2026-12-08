@@ -10,7 +10,7 @@ Porto connects the tools you already run. It is not a forum, learning management
 
 ## Status
 
-The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API: sign-in, user management, and assignment of administrative groups. There is no admin panel, public registration, member sign-in, or OIDC issuer yet. The MVP will add member registration and sign-in, a small admin panel, manual access grants, OIDC client registration, and federated sign-in with Discourse. Automated billing and advanced multi-tenancy are out of scope.
+The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. Public registration, the admin panel, manual access grants, and a live Discourse integration remain pending. Automated billing and advanced multi-tenancy are out of scope.
 
 The API uses Better Auth for credentials and Drizzle with libSQL for persistence. Azion is the first deployment target to validate; the instructions below run locally without a managed database account.
 
@@ -27,7 +27,16 @@ pnpm install
 cp .env.example .env
 ```
 
-In `.env`, set `BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32` and replace the initial owner's email and password. The default `DATABASE_URL=file:porto.db` creates a local libSQL database. For a remote database, set `DATABASE_URL` to the primary HTTPS endpoint and set `DATABASE_AUTH_TOKEN` if required. Never commit `.env`. See [`.env.example`](.env.example) for all variables.
+In `.env`, set `BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32` and replace the initial owner's email and password. The default `DATABASE_URL=file:porto.db` uses a local libSQL file in Node.js. Never commit `.env`. See [`.env.example`](.env.example) for all variables.
+
+For Turso, use the database URL returned by Turso and a database auth token with write permissions:
+
+```dotenv
+DATABASE_URL=libsql://your-database-your-org.turso.io
+DATABASE_AUTH_TOKEN=your-database-auth-token
+```
+
+Remote connections use the [Turso Database Serverless integration](https://orm.drizzle.team/docs/sqlite/connect-turso-serverless) (`drizzle-orm/tursodatabase-serverless` and `@tursodatabase/serverless`). It does not load the native SQLite binary. When running on Azion, configure these variables in the function environment too; do not use a `file:` URL there. Run migrations and the initial seed from Node.js with the same remote database settings before starting the app. They set up the selected database; they do not copy accounts from `porto.db`.
 
 ```sh
 pnpm db:migrate
@@ -37,7 +46,18 @@ pnpm dev
 
 The seed creates the first `owner`. If an owner already exists, it does nothing and does not need the `PORTO_OWNER_*` settings. You can remove these settings from `.env` after bootstrap; doing so does not change the account's password.
 
+### Connect an OIDC application
+
+To test resource-bound OAuth with FastMCP Edge, follow [Spec 003's local walkthrough](docs/specs/003-mcp-oauth.md#run-the-local-test).
+
+1. Add the application's exact HTTPS logout receiver to `OIDC_BACKCHANNEL_LOGOUT_URLS`.
+2. Use an `owner` or `community_admin` bearer token to call [`POST /api/admin/oidc/clients`](docs/openapi.json) with `name`, `redirectUris`, `allowedScopes` (including `openid`), and `backchannelLogoutUri`.
+3. Configure the application to use `/.well-known/openid-configuration` on `BETTER_AUTH_URL` for discovery. Use the returned client ID and secret, Authorization Code with PKCE (`S256`), and `client_secret_basic`. Keep the secret on the application's backend.
+4. The application must validate the logout token and clear its session before acknowledging back-channel logout. See the [logout contract and compatibility notes](docs/specs/002-federated-sign-in.md#authentication-history).
+
 ### Sign in and list users
+
+For an interactive alternative, open the [Bruno collection](docs/bruno/README.md). It includes login, user management, OIDC discovery, and client registration.
 
 Replace the example credentials with the ones used in your seed. This example uses `curl` and `jq`.
 
@@ -69,6 +89,14 @@ Every user endpoint requires a Bearer JWT. The API does not store sessions or is
 See the [OpenAPI 3.1 reference](docs/openapi.json) for request and response schemas, authentication, and error examples, and [Spec 001](docs/specs/001-admin-api.md) for authorization rules and acceptance criteria. Update the OpenAPI document in the same change as any API contract change.
 
 Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
+
+### API logging
+
+Porto emits one JSON object per log line to the server console. `LOG_LEVEL=info` is the default: it reports REST and OIDC request outcomes (operation, status, duration, and request ID), successful and rejected sign-ins, administrative writes, and back-channel logout delivery. Set `LOG_LEVEL=debug` and restart Porto to see internal checkpoints for request validation, authentication, database statement types and SQL text (without bound parameters), and audit writes. `warn` and `error` are also supported.
+
+Error and warning entries include the error name, message, code, stack, and cause chain so a failure can be diagnosed without reproducing it. Porto masks configured secrets, email addresses, and values whose field name indicates a credential. It does not log request or response bodies, URL paths supplied by callers, query strings, cookies, account IDs, or bound SQL parameters. The database table `auth_events` remains the durable authentication history.
+
+To investigate a response in Bruno, copy its `X-Request-Id` header and search the logs for that `requestId`. An unexpected administrative failure also returns the same value as `error.requestId` in the JSON body. Porto generates a fresh ID for each administrative request and does not trust IDs from clients. Public OIDC responses do not expose the ID, so cacheable responses cannot replay an old one. A redirect status records a protocol response, not necessarily a successful sign-in. Review proxy or platform access-log settings separately to keep sensitive URLs and headers out of those logs.
 
 ## Documentation
 

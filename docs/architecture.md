@@ -59,7 +59,7 @@ Authentication establishes who is signed in, not what they can do. Administrator
 
 For single sign-on, a forum or course platform acts as an OIDC client: it relies on Porto to identify the member, then enforces access to its own content. Discourse is the first integration to validate.
 
-For a protected API or a compatible Model Context Protocol (MCP) server, the goal is OAuth 2.0 authorization: a client presents an access token on the member's behalf, and the resource server validates it and checks permission for the requested operation. This is a future use case beyond the Discourse sign-in milestone.
+For a protected API or a compatible Model Context Protocol (MCP) server, a client presents an OAuth 2.0 access token on the member's behalf, and the resource server validates it and checks permission for the requested operation. [Spec 003](specs/003-mcp-oauth.md) covers the local FastMCP proof of concept, independently of Discourse sign-in.
 
 - Discovery: `/.well-known/openid-configuration`; JWKS: `/oauth/jwks.json`.
 - Authorization Code Flow: `/oauth/authorize`, `/oauth/token`; UserInfo: `/oauth/userinfo`. Add revocation and refresh tokens only if a use case requires them.

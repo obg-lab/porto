@@ -1,0 +1,44 @@
+meta {
+  name: Admin login
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/admin/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{adminEmail}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+vars:pre-request {
+  adminPassword: 123123123123
+}
+
+script:pre-request {
+  bru.setVar("adminAccessToken", "");
+  const email = bru.getRequestVar("adminEmail") ?? bru.getEnvVar("adminEmail");
+  const password = bru.getRequestVar("adminPassword") ?? bru.getEnvVar("adminPassword");
+  if (!email || password == null || password === "") {
+    throw new Error("Configure adminEmail and adminPassword in the active Bruno environment.");
+  }
+  req.setBody({ email: String(email), password: String(password) });
+}
+
+script:post-response {
+  if (res.status === 200) bru.setVar("adminAccessToken", res.body.accessToken);
+}
+
+tests {
+  test("Returns an administrative bearer token", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.tokenType).to.equal("Bearer");
+    expect(res.body.accessToken).to.be.a("string").and.not.be.empty;
+  });
+}

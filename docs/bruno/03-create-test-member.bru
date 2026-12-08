@@ -1,0 +1,53 @@
+meta {
+  name: Create test member
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/admin/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno Test Member",
+    "email": "{{testUserEmail}}",
+    "password": "{{testUserPassword}}",
+    "group": "member"
+  }
+}
+
+vars:pre-request {
+  testUserEmail: teste@example.com
+}
+
+script:pre-request {
+  bru.setVar("userId", "");
+  const email = `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+  bru.setVar("testUserEmail", email);
+  req.setBody({
+    name: "Bruno Test Member",
+    email,
+    password: bru.getEnvVar("testUserPassword"),
+    group: "member"
+  });
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("userId", res.body.user.id);
+}
+
+tests {
+  test("Creates a member without exposing the password", () => {
+    expect(res.status).to.equal(201);
+    expect(res.body.user.email).to.equal(bru.getVar("testUserEmail"));
+    expect(res.body.user.group).to.equal("member");
+    expect(res.body.user).not.to.have.property("password");
+  });
+}

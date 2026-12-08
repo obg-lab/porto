@@ -1,0 +1,27 @@
+meta {
+  name: Delete test member
+  type: http
+  seq: 6
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/users/{{userId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("userId")) throw new Error("Run Create test member first.");
+}
+
+script:post-response {
+  if (res.status === 204) bru.setVar("userId", "");
+}
+
+assert {
+  res.status: eq 204
+}
