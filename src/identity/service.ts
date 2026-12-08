@@ -6,6 +6,9 @@ import { jwtVerify, SignJWT } from "jose";
 import type { Database, WriteTransaction } from "./database";
 import type { Group } from "./groups";
 import { account, user } from "./schema";
+import { recordAuthEvent } from "./audit";
+import { betterAuthLogger, errorDetails, log } from "../logging";
+import { hashPassword, verifyPassword } from "./password";
 
 export type AuthConfig = { baseURL: string; secret: string; ttl: number };
 type Credentials = { name: string; email: string; password: string };
@@ -41,10 +44,14 @@ async function insertUser(tx: WriteTransaction, profile: Omit<Credentials, "pass
   return created;
 }
 
-async function actorGroup(db: DbReader, id: string) {
+export async function actorGroup(db: DbReader, id: string) {
   const actor = await db.select({ group: user.group }).from(user).where(eq(user.id, id)).get();
   if (!actor) throw unauthorized();
-  if (actor.group === "member") throw forbidden();
+  if (actor.group === "member") {
+    log("warn", "auth.admin_role_rejected", { reason: "not_administrator" });
+    throw forbidden();
+  }
+  log("debug", "auth.admin_role_allowed", { group: actor.group });
   return actor.group;
 }
 
@@ -71,35 +78,72 @@ export function createIdentity(db: Database, config: AuthConfig) {
   const auth = betterAuth({
     baseURL: config.baseURL,
     secret: config.secret,
+    logger: betterAuthLogger,
     database: drizzleAdapter(db, { provider: "sqlite", schema: { user, account } }),
-    emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
+    emailAndPassword: {
+      enabled: true, disableSignUp: true, minPasswordLength: 12,
+      password: { hash: hashPassword, verify: verifyPassword },
+    },
   });
   const key = new TextEncoder().encode(config.secret);
 
   return {
     async seed(loadCredentials: () => Credentials) {
-      if (await hasOwner(db)) return false;
+      if (await hasOwner(db)) {
+        log("info", "database.seed_skipped", { reason: "owner_exists" });
+        return false;
+      }
       const { password, ...profile } = loadCredentials();
       const context = await auth.$context;
       const hash = await context.password.hash(password);
-      return db.transaction(async (tx) => {
+      const seeded = await db.transaction(async (tx) => {
         if (await hasOwner(tx)) return false;
         await insertUser(tx, profile, "owner", hash);
         return true;
-      });
+      }, { behavior: "immediate" });
+      log("info", "database.seed_completed", { seeded });
+      return seeded;
     },
 
     // Use Better Auth's credential store and password verifier, not its session endpoints.
     async login(email: string, password: string) {
+      log("debug", "auth.admin_credentials_check");
       const context = await auth.$context;
       const record = await context.internalAdapter.findUserByEmail(email, { includeAccounts: true });
       const hash = record?.accounts.find((entry) => entry.providerId === "credential")?.password;
-      if (!record || !hash) {
-        await context.password.hash(password);
-        throw invalidCredentials();
+      log("debug", "auth.admin_account_resolved", {
+        accountFound: Boolean(record), credentialFound: Boolean(hash),
+      });
+      const audit = (outcome: "success" | "failure") =>
+        recordAuthEvent(db, { type: "admin_sign_in", source: "admin_api", outcome, accountId: record?.user.id });
+      try {
+        if (!record || !hash) {
+          await context.password.hash(password);
+          log("warn", "auth.admin_sign_in_rejected", {
+            reason: "invalid_credentials", accountFound: Boolean(record), credentialFound: Boolean(hash),
+          });
+          throw invalidCredentials();
+        }
+        if (!(await context.password.verify({ hash, password }))) {
+          log("warn", "auth.admin_sign_in_rejected", {
+            reason: "invalid_credentials", accountFound: true, credentialFound: true,
+          });
+          throw invalidCredentials();
+        }
+        await actorGroup(db, record.user.id);
+      } catch (error) {
+        if (error instanceof IdentityError) {
+          try {
+            await audit("failure");
+          } catch (auditError) {
+            log("error", "auth.audit_failed", {
+              error: errorDetails(auditError), signInError: errorDetails(error),
+            });
+            throw auditError;
+          }
+        }
+        throw error;
       }
-      if (!(await context.password.verify({ hash, password }))) throw invalidCredentials();
-      await actorGroup(db, record.user.id);
 
       const accessToken = await new SignJWT({})
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -109,10 +153,18 @@ export function createIdentity(db: Database, config: AuthConfig) {
         .setIssuedAt()
         .setExpirationTime(Math.floor(Date.now() / 1000) + config.ttl)
         .sign(key);
+      try {
+        await audit("success");
+      } catch (error) {
+        log("error", "auth.audit_failed", { error: errorDetails(error) });
+        throw error;
+      }
+      log("info", "auth.admin_signed_in");
       return { accessToken, tokenType: "Bearer", expiresIn: config.ttl };
     },
 
     async authenticate(authorization: string | null) {
+      log("debug", "auth.admin_token_check");
       const token = authorization?.match(/^Bearer (\S+)$/i)?.[1];
       if (!token) throw unauthorized();
       try {
@@ -120,24 +172,32 @@ export function createIdentity(db: Database, config: AuthConfig) {
           algorithms: ["HS256"], typ: "JWT", issuer: config.baseURL, audience,
           requiredClaims: ["sub", "iat", "exp"],
         });
-        if (payload.sub) return payload.sub;
+        if (payload.sub) {
+          log("debug", "auth.admin_token_verified");
+          return payload.sub;
+        }
       } catch {
+        log("debug", "auth.admin_token_rejected", { reason: "invalid_token" });
         throw unauthorized();
       }
+      log("debug", "auth.admin_token_rejected", { reason: "missing_subject" });
       throw unauthorized();
     },
 
     async list(actorId: string) {
       const group = await actorGroup(db, actorId);
-      return db.select(publicFields).from(user)
+      const users = await db.select(publicFields).from(user)
         .where(group === "owner" ? undefined : ne(user.group, "owner"))
         .orderBy(user.email);
+      log("debug", "auth.admin_users_listed", { count: users.length });
+      return users;
     },
 
     async get(actorId: string, targetId: string) {
       const group = await actorGroup(db, actorId);
       const target = await targetUser(db, targetId);
       if (group !== "owner" && target.group === "owner") throw notFound();
+      log("debug", "auth.admin_user_read");
       return target;
     },
 
@@ -145,16 +205,18 @@ export function createIdentity(db: Database, config: AuthConfig) {
       const actor = await actorGroup(db, actorId);
       if (group === "owner" && actor !== "owner") throw forbidden();
       const hash = await (await auth.$context).password.hash(password);
-      return db.transaction(async (tx) => {
+      const created = await db.transaction(async (tx) => {
         const currentActor = await actorGroup(tx, actorId);
         if (group === "owner" && currentActor !== "owner") throw forbidden();
         await ensureEmailAvailable(tx, profile.email);
         return insertUser(tx, profile, group, hash);
-      });
+      }, { behavior: "immediate" });
+      log("info", "auth.admin_user_created", { group });
+      return created;
     },
 
     async edit(actorId: string, targetId: string, changes: { name?: string; email?: string; group?: Group }) {
-      return db.transaction(async (tx) => {
+      const updated = await db.transaction(async (tx) => {
         const group = await actorGroup(tx, actorId);
         const target = await targetUser(tx, targetId);
         if (target.group === "owner" && (group !== "owner" || actorId === targetId)) throw forbidden();
@@ -163,30 +225,34 @@ export function createIdentity(db: Database, config: AuthConfig) {
           await protectLastOwner(tx, targetId);
         }
         if (changes.email !== undefined) await ensureEmailAvailable(tx, changes.email, targetId);
-        const [updated] = await tx.update(user)
+        const [edited] = await tx.update(user)
           .set({
             ...changes,
             ...(changes.email !== undefined && changes.email !== target.email ? { emailVerified: false } : {}),
             updatedAt: new Date(),
           })
           .where(eq(user.id, targetId)).returning(publicFields);
-        return updated;
-      });
+        return edited;
+      }, { behavior: "immediate" });
+      log("info", "auth.admin_user_updated", { changedFields: Object.keys(changes).join(",") });
+      return updated;
     },
 
     async remove(actorId: string, targetId: string) {
-      return db.transaction(async (tx) => {
+      const target = await db.transaction(async (tx) => {
         const group = await actorGroup(tx, actorId);
         if (actorId === targetId) {
           throw new IdentityError(403, "self_delete", "You cannot delete your own account.");
         }
-        const target = await targetUser(tx, targetId);
-        if (target.group === "owner") {
+        const current = await targetUser(tx, targetId);
+        if (current.group === "owner") {
           if (group !== "owner") throw forbidden();
           await protectLastOwner(tx, targetId);
         }
         await tx.delete(user).where(eq(user.id, targetId));
-      });
+        return current;
+      }, { behavior: "immediate" });
+      log("info", "auth.admin_user_deleted", { group: target.group });
     },
   };
 }

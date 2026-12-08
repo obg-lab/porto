@@ -36,3 +36,16 @@ export const account = sqliteTable("account", {
   index("account_user_idx").on(table.userId),
   uniqueIndex("account_provider_id_unique").on(table.providerId, table.accountId),
 ]);
+
+export const authEvents = sqliteTable("auth_events", {
+  id: text("id").primaryKey(),
+  occurredAt: timestamp("occurred_at").notNull(),
+  type: text("type", {
+    enum: ["porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out"],
+  }).notNull(),
+  source: text("source", { enum: ["sso", "admin_api"] }).notNull(),
+  outcome: text("outcome", { enum: ["success", "failure", "pending"] }).notNull(),
+  accountId: text("account_id"),
+  sessionId: text("session_id"),
+  clientId: text("client_id"),
+}, (table) => [index("auth_events_session_idx").on(table.sessionId, table.type)]);

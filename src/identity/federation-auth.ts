@@ -1,0 +1,68 @@
+import { oauthProvider } from "@better-auth/oauth-provider";
+import { createHash } from "node:crypto";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError } from "better-auth/api";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { jwt } from "better-auth/plugins";
+import { betterAuthLogger } from "../logging";
+import type { Database } from "./database";
+import * as schema from "./schema";
+import * as federationSchema from "./federation-schema";
+import { constantTimeEqual, hashPassword, verifyPassword } from "./password";
+import type { AuthConfig } from "./service";
+import { mcpScope, type McpOAuth } from "./mcp-oauth";
+
+export const scopes = ["openid", "profile", "email"] as const;
+export const hashClientSecret = (secret: string) => createHash("sha256").update(secret).digest("base64url");
+export const loopbackCallback = (url: URL) => process.env.NODE_ENV !== "production"
+  && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAuth }, databaseHooks?: BetterAuthOptions["databaseHooks"]) {
+  const mcp = config.mcp;
+  return betterAuth({
+    baseURL: config.baseURL,
+    basePath: "/oauth",
+    secret: config.secret,
+    logger: betterAuthLogger,
+    database: drizzleAdapter(db, { provider: "sqlite", schema: { ...schema, ...federationSchema } }),
+    databaseHooks,
+    emailAndPassword: {
+      enabled: true, disableSignUp: true, minPasswordLength: 12,
+      password: { hash: hashPassword, verify: verifyPassword },
+    },
+    session: { disableSessionRefresh: true },
+    disabledPaths: ["/token"],
+    plugins: [
+      jwt({ jwks: { jwksPath: "/jwks.json", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true }),
+      oauthProvider({
+        loginPage: "/sso/sign-in",
+        consentPage: "/sso/consent",
+        scopes: mcp ? [...scopes, mcpScope] : [...scopes],
+        enforcePerClientResources: true,
+        resources: mcp ? [{
+          identifier: mcp.resource, name: "MCP", allowedScopes: [mcpScope], accessTokenTtl: 300, signingAlgorithm: "RS256",
+        }] : [],
+        async customAccessTokenClaims({ user, resources, scopes }) {
+          if ((resources?.length || scopes.includes(mcpScope))
+            && (!mcp || resources?.length !== 1 || resources[0] !== mcp.resource
+              || scopes.length !== 1 || scopes[0] !== mcpScope || !user || !mcp.accountIds.includes(user.id))) {
+            throw new APIError("BAD_REQUEST", { error: "access_denied" });
+          }
+          return {};
+        },
+        grantTypes: ["authorization_code"],
+        allowInsecureRedirectUri: loopbackCallback,
+        storeClientSecret: {
+          hash: hashClientSecret,
+          verify(secret, hash) {
+            return constantTimeEqual(
+              new TextEncoder().encode(hashClientSecret(secret)),
+              new TextEncoder().encode(hash),
+            );
+          },
+        },
+        silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
+      }),
+    ],
+  });
+}

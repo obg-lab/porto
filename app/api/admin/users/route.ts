@@ -1,11 +1,12 @@
 import { getAdminApi } from "@/src/identity/runtime";
+import { apiRoute } from "@/src/logging";
 
 export const runtime = "nodejs";
 
-export async function GET(request: Request) {
+export const GET = apiRoute("admin.users.list", async (request) => {
   return (await getAdminApi()).list(request);
-}
+});
 
-export async function POST(request: Request) {
+export const POST = apiRoute("admin.users.create", async (request) => {
   return (await getAdminApi()).create(request);
-}
+});

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { credentialsInput } from "./input";
+import { validMcpResource } from "./mcp-oauth";
 
 function required<T>(variable: string, schema: z.ZodType<T>) {
   const result = schema.safeParse(process.env[variable]);
@@ -8,7 +9,7 @@ function required<T>(variable: string, schema: z.ZodType<T>) {
 }
 
 export function databaseConfig() {
-  const url = required("DATABASE_URL", z.string().regex(/^(file|libsql|https?):.+/));
+  const url = required("DATABASE_URL", z.string().trim().regex(/^(file|libsql|https?):.+/));
   const authToken = process.env.DATABASE_AUTH_TOKEN?.trim() || undefined;
   return { url, authToken };
 }
@@ -30,4 +31,16 @@ export function seedCredentials() {
     email: required("PORTO_OWNER_EMAIL", email),
     password: required("PORTO_OWNER_PASSWORD", password.refine((value) => value !== "replace-with-a-unique-password")),
   };
+}
+
+export function logoutUrls() {
+  return (process.env.OIDC_BACKCHANNEL_LOGOUT_URLS ?? "").split(",").map((url) => url.trim()).filter(Boolean);
+}
+
+export function mcpOAuthConfig() {
+  const resource = process.env.OAUTH_MCP_RESOURCE_URL?.trim();
+  if (!resource) return undefined;
+  if (!validMcpResource(resource)) throw new Error("Invalid OAUTH_MCP_RESOURCE_URL. See .env.example.");
+  const accountIds = (process.env.OAUTH_MCP_ACCOUNT_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  return { resource, accountIds };
 }
