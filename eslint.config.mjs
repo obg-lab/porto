@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated Azion/OpenNext bundles:
+    ".edge/**",
+    ".open-next/**",
   ]),
 ]);
 
