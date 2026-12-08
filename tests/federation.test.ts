@@ -48,6 +48,7 @@ test("a linked client receives a signed access token for its MCP resource", asyn
   const client = await federation.register(ownerId, { ...input, allowedScopes: ["mcp:tools"], resources: [resource] });
   const metadata = await (await federation.oauthDiscovery(new Request(`${config.baseURL}/.well-known/oauth-authorization-server`))).json();
   assert.equal(metadata.issuer, config.baseURL);
+  assert.equal(metadata.jwks_uri, `${config.baseURL}/oauth/jwks`);
   assert.ok(metadata.scopes_supported.includes("mcp:tools"));
   const verifier = "v".repeat(43);
   const authorize = new URL(metadata.authorization_endpoint);
@@ -92,7 +93,12 @@ test("a linked client receives a signed access token for its MCP resource", asyn
   const tokens = await result.json();
   assert.equal(tokens.id_token, undefined);
   const jwks = await federation.handle(new Request(metadata.jwks_uri));
-  const { payload, protectedHeader } = await jwtVerify(tokens.access_token, createLocalJWKSet(await jwks.json()), {
+  assert.equal(jwks.status, 200);
+  const keySet = await jwks.json();
+  const legacyKeys = await federation.handle(new Request(`${config.baseURL}/oauth/jwks.json`));
+  assert.equal(legacyKeys.status, 200);
+  assert.deepEqual(await legacyKeys.json(), keySet);
+  const { payload, protectedHeader } = await jwtVerify(tokens.access_token, createLocalJWKSet(keySet), {
     algorithms: ["RS256"], issuer: config.baseURL, audience: resource, typ: "at+jwt",
   });
   assert.equal(protectedHeader.typ, "at+jwt");
@@ -139,6 +145,7 @@ test("all groups reuse SSO, tokens validate, and sign-out is delivered and audit
   const discovery = await federation.discovery(new Request(`${config.baseURL}/.well-known/openid-configuration`));
   const metadata = await discovery.json();
   assert.equal(metadata.issuer, config.baseURL);
+  assert.equal(metadata.jwks_uri, `${config.baseURL}/oauth/jwks`);
   const first = await federation.register(ownerId, { ...input, postLogoutRedirectUris: ["https://forum.example.test/signed-out"] });
   const second = await federation.register(ownerId, { ...input, name: "Course" });
   const accounts = [

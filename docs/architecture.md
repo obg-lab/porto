@@ -61,9 +61,9 @@ For single sign-on, a forum or course platform acts as an OIDC client: it relies
 
 For a protected API or a compatible Model Context Protocol (MCP) server, a client presents an OAuth 2.0 access token on the member's behalf, and the resource server validates it and checks permission for the requested operation. [Spec 003](specs/003-mcp-oauth.md) covers the local FastMCP proof of concept, independently of Discourse sign-in.
 
-- Discovery: `/.well-known/openid-configuration`; JWKS: `/oauth/jwks.json`.
+- Discovery: `/.well-known/openid-configuration`; JWKS: `/oauth/jwks`.
 - Authorization Code Flow: `/oauth/authorize`, `/oauth/token`; UserInfo: `/oauth/userinfo`. Add revocation and refresh tokens only if a use case requires them.
-- Discovery and JWKS are public and can be cached according to the key rotation policy. Keep session, token, and UserInfo responses out of shared caches. In the Azion spike, check whether the starter's generic `.json` rule routes requests to the dynamic JWKS endpoint correctly.
+- Discovery and JWKS are public and can be cached according to the key rotation policy. Keep session, token, and UserInfo responses out of shared caches. The advertised JWKS URI has no extension so the Azion/OpenNext runtime does not treat it as a static file.
 - Use strict redirect URI validation, PKCE, and atomic redemption of single-use codes. Signing keys must not rely on a single instance's memory. Key rotation must preserve the ability to validate unexpired tokens. Do not log tokens, secrets, or codes.
 - Keep `sub` stable and independent of email. Consider `email`, `email_verified`, `name`, and `preferred_username` based on scope and need. `roles`, `groups`, `entitlements`, and `plan` are application-specific claims. Release them per client rather than sending them to every client by default.
 

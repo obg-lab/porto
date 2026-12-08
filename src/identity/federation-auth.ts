@@ -33,7 +33,7 @@ export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAu
     session: { disableSessionRefresh: true },
     disabledPaths: ["/token"],
     plugins: [
-      jwt({ jwks: { jwksPath: "/jwks.json", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true }),
+      jwt({ jwks: { jwksPath: "/jwks", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true }),
       oauthProvider({
         loginPage: "/sso/sign-in",
         consentPage: "/sso/consent",

@@ -20,7 +20,7 @@ Sign-in proves identity. It does not grant administrative permissions or access 
 | Endpoint | Purpose |
 | --- | --- |
 | `/.well-known/openid-configuration` | Provider discovery |
-| `/oauth/jwks.json` | Public signing keys |
+| `/oauth/jwks` | Public signing keys; discover the URI rather than hardcoding it |
 | `/oauth/authorize` | Start sign-in or reuse an existing session |
 | `/oauth/token` | Exchange a code for tokens |
 | `/oauth/userinfo` | Return claims permitted by the access token |
@@ -66,6 +66,8 @@ Signing out invalidates the current browser's SSO session and sends a signed OID
 - After Porto sign-out, the previous SSO session cannot be reused.
 
 ## Deployment and integration validation
+
+- The legacy `/oauth/jwks.json` alias still works when requests reach Porto directly. Azion's local OpenNext runtime can intercept `.json` paths before Porto, so use the advertised `/oauth/jwks` URI.
 
 - Apply the migration with `pnpm db:migrate`. Use a stable HTTPS issuer in production. Permit back-channel delivery only to endpoints the operator trusts and restrict network egress to those destinations. Do not forward or log authorization URLs, session cookies, credentials, or logout token bodies.
 - Azion exposes only part of `node:crypto`, and some functions throw even in local development. Password hashing and verification therefore use `@noble/hashes` scrypt with Better Auth's original parameters, and client-secret comparison uses a local constant-time byte comparison. Existing hashes in Better Auth's `salt:hash` format remain valid.

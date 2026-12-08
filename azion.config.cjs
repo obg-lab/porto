@@ -116,6 +116,12 @@ module.exports = {
                   operator: 'matches',
                   argument:
                     '.(css|js|ttf|woff|woff2|pdf|svg|jpg|jpeg|gif|bmp|png|ico|mp4|json)$'
+                },
+                {
+                  variable: '${uri}',
+                  conditional: 'and',
+                  operator: 'is_not_equal',
+                  argument: '/oauth/jwks.json'
                 }
               ]
             ],

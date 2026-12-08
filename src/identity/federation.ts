@@ -17,12 +17,13 @@ const aliases = {
   "/oauth/authorize": "/oauth/oauth2/authorize",
   "/oauth/token": "/oauth/oauth2/token",
   "/oauth/userinfo": "/oauth/oauth2/userinfo",
+  "/oauth/jwks.json": "/oauth/jwks",
 } as const;
 const operations = new Map([
   ["GET /oauth/oauth2/authorize", "oidc.authorize"],
   ["POST /oauth/oauth2/token", "oidc.token_exchange"],
   ["GET /oauth/oauth2/userinfo", "oidc.userinfo"],
-  ["GET /oauth/jwks.json", "oidc.jwks"],
+  ["GET /oauth/jwks", "oidc.jwks"],
   ["GET /oauth/oauth2/end-session", "oidc.end_session"],
   ["POST /oauth/oauth2/end-session", "oidc.end_session"],
   ["POST /oauth/oauth2/end-session/confirm", "oidc.confirm_logout"],
@@ -244,7 +245,7 @@ export function createFederation(db: Database, config: Config, send = fetch) {
         log("debug", "oidc.input_rejected", { reason: "invalid_request" });
         return Response.json({ error: "invalid_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
       }
-      return route === "/oauth/jwks.json" ? response : noStore(response);
+      return route === "/oauth/jwks" ? response : noStore(response);
     },
   };
 }
