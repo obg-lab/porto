@@ -5,6 +5,7 @@
 1. **Use the `xp` skill for every programming task.** Load and follow it before making code changes, regardless of the scope or whether the result is a feature, bug fix, refactor, script, or spike. If the skill is unavailable, stop and tell the user before implementing.
 2. **Every implementation must include automated tests.** Use red–green–refactor for new or changed behavior, add regression tests for bug fixes, and verify that tests protect the behavior before refactoring. If coverage is missing, add it. Tests belong in the same change as the implementation and must pass before the work is complete. Manual checks, lint, and a successful build do not replace tests.
 3. **Follow [The Practical Test Pyramid](https://martinfowler.com/articles/practical-test-pyramid.html).** Use many fast unit tests for behavior and edge cases, fewer focused integration or contract tests for boundaries, and a small set of end-to-end tests for critical journeys. Test each behavior at the lowest layer that gives enough confidence; don't duplicate it across layers without a reason.
+4. **Every environment variable owned by Porto must start with `PORTO_`.** This applies to the app, repository scripts, tests, deployment configuration, and examples. Do not introduce unprefixed aliases. Keep names mandated by external runtimes and tools, such as `NODE_ENV`, unchanged.
 
 ## Project guidelines
 
