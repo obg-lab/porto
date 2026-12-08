@@ -7,6 +7,13 @@
       "source": "cursor/plugins",
       "sourceType": "github"
     },
+    "figma-design-to-code": {
+      "commit": "32148902b8b40873145127839ed5bd8df8d48e4f",
+      "computedHash": "1d0c9eaae56e613e0f20deea861c282d95c1603c519fc245821a66ea02733d7d",
+      "skillPath": "skills/figma-design-to-code/SKILL.md",
+      "source": "figma/mcp-server-guide",
+      "sourceType": "github"
+    },
     "impeccable": {
       "commit": "63469aab280ac4e0829ef97f85f7a224c85569ca",
       "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340",
