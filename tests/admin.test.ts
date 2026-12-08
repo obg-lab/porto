@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { SignJWT } from "jose";
-import { openDatabase } from "../src/identity/database";
+import { openLocalDatabase } from "../src/identity/database";
 import { createIdentity } from "../src/identity/service";
 import { adminApi } from "../src/identity/http";
 
@@ -19,8 +19,8 @@ const owner = { name: "Owner", email: "owner@example.test", password: "test-only
 async function fixture(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "porto-admin-"));
   const url = `file:${join(directory, "test.db")}`;
-  const first = openDatabase({ url });
-  const second = openDatabase({ url });
+  const first = await openLocalDatabase(url);
+  const second = await openLocalDatabase(url);
   t.after(async () => {
     first.$client.close();
     second.$client.close();

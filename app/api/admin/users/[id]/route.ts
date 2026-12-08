@@ -5,13 +5,13 @@ export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(request: Request, { params }: Context) {
-  return getAdminApi().get(request, (await params).id);
+  return (await getAdminApi()).get(request, (await params).id);
 }
 
 export async function PATCH(request: Request, { params }: Context) {
-  return getAdminApi().edit(request, (await params).id);
+  return (await getAdminApi()).edit(request, (await params).id);
 }
 
 export async function DELETE(request: Request, { params }: Context) {
-  return getAdminApi().remove(request, (await params).id);
+  return (await getAdminApi()).remove(request, (await params).id);
 }

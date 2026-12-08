@@ -5,10 +5,10 @@ import { createIdentity } from "./service";
 
 let api: ReturnType<typeof adminApi> | undefined;
 
-export function getAdminApi() {
+export async function getAdminApi() {
   if (!api) {
     const auth = authConfig();
-    api = adminApi(createIdentity(openDatabase(databaseConfig()), auth));
+    api = adminApi(createIdentity(await openDatabase(databaseConfig()), auth));
   }
   return api;
 }

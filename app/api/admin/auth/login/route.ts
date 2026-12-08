@@ -2,6 +2,6 @@ import { getAdminApi } from "@/src/identity/runtime";
 
 export const runtime = "nodejs";
 
-export function POST(request: Request) {
-  return getAdminApi().login(request);
+export async function POST(request: Request) {
+  return (await getAdminApi()).login(request);
 }
