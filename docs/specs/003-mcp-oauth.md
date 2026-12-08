@@ -6,7 +6,7 @@ Porto acts as the OAuth authorization server; [fastmcp-oauth](https://github.com
 
 ## Contract
 
-- Configure the exact resource URL with `OAUTH_MCP_RESOURCE_URL` and explicitly permit account IDs in `OAUTH_MCP_ACCOUNT_IDS`. No administrative role confers resource access. Access is denied when the list is empty. Setting changes take effect after restart; previously issued tokens may remain valid until expiry.
+- Configure the exact resource URL with `PORTO_OAUTH_MCP_RESOURCE_URL` and explicitly permit account IDs in `PORTO_OAUTH_MCP_ACCOUNT_IDS`. No administrative role confers resource access. Access is denied when the list is empty. Setting changes take effect after restart; previously issued tokens may remain valid until expiry.
 - Register a confidential client through the [administrative API](../openapi.json) with `resources: [configuredUrl]` and `allowedScopes: ["mcp:tools"]`. Porto persists the client-resource link. Existing OIDC clients get no resource grant. The existing exact redirect and HTTPS back-channel allowlist rules still apply.
 - Discover the issuer at `/.well-known/oauth-authorization-server`. Use `authorization_code`, PKCE `S256`, and `client_secret_basic`. The MCP client sends the exact `resource` in both requests per RFC 8707 and validates `state` and `iss` in the callback. The resource is bound to the single-use authorization code. If the token request omits `resource`, issuance retains the code's bound resource; omission cannot widen its audience. An OIDC-only code cannot acquire an MCP audience.
 - Porto issues a Bearer access token signed with the `RS256` JWKS key, `typ: at+jwt`, exactly one `aud` (the MCP URL), and `iss`, `sub`, `client_id`, `scope`, `iat`, `exp`, and `jti`. Lifetime is at most five minutes. The MCP flow does not request `openid` or issue an ID token. Ordinary OIDC is unchanged; the administrative API does not accept the MCP token.
@@ -14,12 +14,12 @@ Porto acts as the OAuth authorization server; [fastmcp-oauth](https://github.com
 
 ## Run the local test
 
-Use a disposable local libSQL database with Porto in `pnpm dev` mode. Do not use the mock IdP. Configure the standard Porto settings from [`.env.example`](../../.env.example), with `BETTER_AUTH_URL=http://localhost:3000` and a fresh `DATABASE_URL=file:porto-mcp-test.db`. Run `pnpm db:migrate` and `pnpm db:seed`. Set the following before starting or restarting Porto (`pnpm dev --port 3000`):
+Use a disposable local libSQL database with Porto in `pnpm dev` mode. Do not use the mock IdP. Configure the standard Porto settings from [`.env.example`](../../.env.example), with `PORTO_BETTER_AUTH_URL=http://localhost:3000` and a fresh `PORTO_DATABASE_URL=file:porto-mcp-test.db`. Run `pnpm db:migrate` and `pnpm db:seed`. Set the following before starting or restarting Porto (`pnpm dev --port 3000`):
 
 ```dotenv
-OAUTH_MCP_RESOURCE_URL=http://localhost:3333/mcp
-OAUTH_MCP_ACCOUNT_IDS=<test-account-id>
-OIDC_BACKCHANNEL_LOGOUT_URLS=https://localhost:4443/backchannel-logout
+PORTO_OAUTH_MCP_RESOURCE_URL=http://localhost:3333/mcp
+PORTO_OAUTH_MCP_ACCOUNT_IDS=<test-account-id>
+PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS=https://localhost:4443/backchannel-logout
 ```
 
 Use the Bruno **List users** request to get the stable account ID. Register a new client through **Register OIDC client**, using the following body. The logout URL is a local placeholder for the login-only walkthrough; it does not verify logout delivery. For a logout run, configure a real HTTPS receiver instead.
@@ -44,7 +44,7 @@ OIDC_ALGORITHMS=RS256
 OIDC_ALLOWED_CLIENT_IDS=<registered-client-id>
 ```
 
-In Porto, start [`scripts/test-mcp-oauth.mjs`](../../scripts/test-mcp-oauth.mjs) with `MCP_POC_DIR` set to the absolute path of that checkout and `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` from registration. Load the values from a private, untracked environment file:
+In Porto, start [`scripts/test-mcp-oauth.mjs`](../../scripts/test-mcp-oauth.mjs) with `PORTO_MCP_POC_DIR` set to the absolute path of that checkout and `PORTO_OIDC_CLIENT_ID` and `PORTO_OIDC_CLIENT_SECRET` from registration. Load the values from a private, untracked environment file:
 
 ```sh
 node --env-file=/path/to/private-client.env scripts/test-mcp-oauth.mjs

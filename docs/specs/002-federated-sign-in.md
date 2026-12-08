@@ -38,7 +38,7 @@ Use an established OIDC provider implementation after validating it in the targe
 | Request | `name`, `redirectUris`, `allowedScopes`, and `backchannelLogoutUri`. Optional: `postLogoutRedirectUris`. |
 | Success | `201 Created` with `client_id` and `client_secret`. Return the secret only at creation and do not cache the response. |
 | Authorization | `owner` and `community_admin`. Members with a still-valid admin token after demotion receive `403`; missing or invalid administrative credentials receive `401`. |
-| Validation | Require at least one return URL and allow only `openid` (required), `email`, and `profile`. The authorization request's return URL must exactly match a registered URL. The back-channel URL must be HTTPS and match the operator's `OIDC_BACKCHANNEL_LOGOUT_URLS` allowlist. |
+| Validation | Require at least one return URL and allow only `openid` (required), `email`, and `profile`. The authorization request's return URL must exactly match a registered URL. The back-channel URL must be HTTPS and match the operator's `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` allowlist. |
 
 This is administrative registration, not public dynamic client registration. See the [OpenAPI contract](../openapi.json).
 

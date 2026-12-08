@@ -10,7 +10,7 @@ meta {
 docs {
   # Before running
 
-  Add the exact `backchannelLogoutUri` value to `OIDC_BACKCHANNEL_LOGOUT_URLS` in `.env` and restart Porto. The server rejects an unlisted URL with `400 invalid_input`.
+  Add the exact `backchannelLogoutUri` value to `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` in `.env` and restart Porto. The server rejects an unlisted URL with `400 invalid_input`.
 
   The default redirect URI uses HTTPS so the request also works against a production build. For a real browser flow with `pnpm dev`, set `oidcRedirectUri` to an HTTP loopback URL such as `http://localhost:3000/oidc-test-callback`; production rejects HTTP loopback redirects.
 

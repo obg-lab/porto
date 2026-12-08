@@ -13,7 +13,7 @@ function environment(t: TestContext, name: string, value?: string) {
 }
 
 function logLevel(t: TestContext, level?: string) {
-  environment(t, "LOG_LEVEL", level);
+  environment(t, "PORTO_LOG_LEVEL", level);
 }
 
 test("API logs correlate concurrent requests and include redacted error diagnostics", async (t) => {
@@ -21,7 +21,11 @@ test("API logs correlate concurrent requests and include redacted error diagnost
   const errors = t.mock.method(console, "error", () => {});
   logLevel(t, "debug");
   const secret = "private-test-value";
+  const databaseToken = "private-database-token";
+  const authSecret = "private-auth-secret";
   environment(t, "PORTO_OWNER_PASSWORD", secret);
+  environment(t, "PORTO_DATABASE_AUTH_TOKEN", databaseToken);
+  environment(t, "PORTO_BETTER_AUTH_SECRET", authSecret);
   const path = "private-member-record";
   const request = new Request(`https://porto.example.test/api/admin/users/${path}?code=${path}`, {
     headers: { Authorization: `Bearer ${path}`, Cookie: `session=${path}`, "X-Request-Id": path },
@@ -33,7 +37,7 @@ test("API logs correlate concurrent requests and include redacted error diagnost
   });
   const failure = apiRoute("admin.users.delete", async () => {
     await Promise.resolve();
-    const cause = Object.assign(new Error(`constraint failed for ${secret}`), { code: "SQLITE_CONSTRAINT" });
+    const cause = Object.assign(new Error(`constraint failed for ${databaseToken} and ${authSecret}`), { code: "SQLITE_CONSTRAINT" });
     throw new Error(`database failed for ${secret}`, { cause });
   });
   const [ok, failed] = await Promise.all([success(request), failure(request)]);
@@ -46,7 +50,7 @@ test("API logs correlate concurrent requests and include redacted error diagnost
   const lines = [output, errors]
     .flatMap((sink) => sink.mock.calls)
     .map((call) => String(call.arguments[0]));
-  assert.ok(lines.every((line) => !line.includes(secret) && !line.includes(path)));
+  assert.ok(lines.every((line) => [secret, databaseToken, authSecret, path].every((value) => !line.includes(value))));
   const events = lines.map((line) => JSON.parse(line));
   assert.ok(events.some((event) => event.requestId === okId && event.event === "test.lookup" && event.level === "debug"));
   assert.ok(events.some((event) => event.requestId === failedId && event.event === "request.completed" &&
@@ -60,7 +64,7 @@ test("API logs correlate concurrent requests and include redacted error diagnost
   assert.equal(failureEvent.error.message, "database failed for [redacted]");
   assert.match(failureEvent.error.stack, /\[redacted\]/);
   assert.equal(failureEvent.error.cause.code, "SQLITE_CONSTRAINT");
-  assert.equal(failureEvent.error.cause.message, "constraint failed for [redacted]");
+  assert.equal(failureEvent.error.cause.message, "constraint failed for [redacted] and [redacted]");
 });
 
 test("the default log level omits debug detail and cached discovery has no per-request header", async (t) => {

@@ -8,11 +8,11 @@ const resource = "http://localhost:3333/mcp";
 const issuer = "http://localhost:3000";
 const callback = new URL("http://127.0.0.1:4100/callback");
 const scope = "mcp:tools";
-const { MCP_POC_DIR, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET } = process.env;
-if (!MCP_POC_DIR || !OIDC_CLIENT_ID || !OIDC_CLIENT_SECRET) {
-  throw new Error("Set MCP_POC_DIR, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET.");
+const { PORTO_MCP_POC_DIR, PORTO_OIDC_CLIENT_ID, PORTO_OIDC_CLIENT_SECRET } = process.env;
+if (!PORTO_MCP_POC_DIR || !PORTO_OIDC_CLIENT_ID || !PORTO_OIDC_CLIENT_SECRET) {
+  throw new Error("Set PORTO_MCP_POC_DIR, PORTO_OIDC_CLIENT_ID and PORTO_OIDC_CLIENT_SECRET.");
 }
-const requirePoc = createRequire(resolve(MCP_POC_DIR, "package.json"));
+const requirePoc = createRequire(resolve(PORTO_MCP_POC_DIR, "package.json"));
 const { Client } = requirePoc("@modelcontextprotocol/sdk/client/index.js");
 const { StreamableHTTPClientTransport } = requirePoc("@modelcontextprotocol/sdk/client/streamableHttp.js");
 const state = randomBytes(24).toString("base64url");
@@ -53,14 +53,14 @@ async function discover() {
 const metadata = await discover();
 const authorize = new URL(metadata.authorization_endpoint);
 authorize.search = new URLSearchParams({
-  client_id: OIDC_CLIENT_ID, redirect_uri: callback.href, response_type: "code", resource, scope, state,
+  client_id: PORTO_OIDC_CLIENT_ID, redirect_uri: callback.href, response_type: "code", resource, scope, state,
   code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
 });
 
 async function callTool(code) {
   const exchange = await localFetch(metadata.token_endpoint, {
     method: "POST",
-    headers: { authorization: `Basic ${Buffer.from(`${OIDC_CLIENT_ID}:${OIDC_CLIENT_SECRET}`).toString("base64")}` },
+    headers: { authorization: `Basic ${Buffer.from(`${PORTO_OIDC_CLIENT_ID}:${PORTO_OIDC_CLIENT_SECRET}`).toString("base64")}` },
     body: new URLSearchParams({
       grant_type: "authorization_code", code, redirect_uri: callback.href, code_verifier: verifier, resource,
     }),

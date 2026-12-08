@@ -27,13 +27,15 @@ pnpm install
 cp .env.example .env
 ```
 
-In `.env`, set `BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32` and replace the initial owner's email and password. The default `DATABASE_URL=file:porto.db` uses a local libSQL file in Node.js. Never commit `.env`. See [`.env.example`](.env.example) for all variables.
+In `.env`, set `PORTO_BETTER_AUTH_SECRET` to the output of `openssl rand -hex 32` and replace the initial owner's email and password. The default `PORTO_DATABASE_URL=file:porto.db` uses a local libSQL file in Node.js. Never commit `.env`. See [`.env.example`](.env.example) for all variables.
+
+When upgrading an existing installation, add `PORTO_` to each previously unprefixed Porto variable in `.env` and in the deployment environment, preserving its value. Already prefixed names such as `PORTO_OWNER_EMAIL` are unchanged. Restart Porto after renaming; the old names are not read.
 
 For Turso, use the database URL returned by Turso and a database auth token with write permissions:
 
 ```dotenv
-DATABASE_URL=libsql://your-database-your-org.turso.io
-DATABASE_AUTH_TOKEN=your-database-auth-token
+PORTO_DATABASE_URL=libsql://your-database-your-org.turso.io
+PORTO_DATABASE_AUTH_TOKEN=your-database-auth-token
 ```
 
 Remote connections use the [Turso Database Serverless integration](https://orm.drizzle.team/docs/sqlite/connect-turso-serverless) (`drizzle-orm/tursodatabase-serverless` and `@tursodatabase/serverless`). It does not load the native SQLite binary. When running on Azion, configure these variables in the function environment too; do not use a `file:` URL there. Run migrations and the initial seed from Node.js with the same remote database settings before starting the app. They set up the selected database; they do not copy accounts from `porto.db`.
@@ -50,9 +52,9 @@ The seed creates the first `owner`. If an owner already exists, it does nothing 
 
 To test resource-bound OAuth with FastMCP Edge, follow [Spec 003's local walkthrough](docs/specs/003-mcp-oauth.md#run-the-local-test).
 
-1. Add the application's exact HTTPS logout receiver to `OIDC_BACKCHANNEL_LOGOUT_URLS`.
+1. Add the application's exact HTTPS logout receiver to `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS`.
 2. Use an `owner` or `community_admin` bearer token to call [`POST /api/admin/oidc/clients`](docs/openapi.json) with `name`, `redirectUris`, `allowedScopes` (including `openid`), and `backchannelLogoutUri`.
-3. Configure the application to use `/.well-known/openid-configuration` on `BETTER_AUTH_URL` for discovery. Use the returned client ID and secret, Authorization Code with PKCE (`S256`), and `client_secret_basic`. Keep the secret on the application's backend.
+3. Configure the application to use `/.well-known/openid-configuration` on `PORTO_BETTER_AUTH_URL` for discovery. Use the returned client ID and secret, Authorization Code with PKCE (`S256`), and `client_secret_basic`. Keep the secret on the application's backend.
 4. The application must validate the logout token and clear its session before acknowledging back-channel logout. See the [logout contract and compatibility notes](docs/specs/002-federated-sign-in.md#authentication-history).
 
 ### Sign in and list users
@@ -92,7 +94,7 @@ Run `pnpm test` for the administrative API integration tests, `pnpm lint` for st
 
 ### API logging
 
-Porto emits one JSON object per log line to the server console. `LOG_LEVEL=info` is the default: it reports REST and OIDC request outcomes (operation, status, duration, and request ID), successful and rejected sign-ins, administrative writes, and back-channel logout delivery. Set `LOG_LEVEL=debug` and restart Porto to see internal checkpoints for request validation, authentication, database statement types and SQL text (without bound parameters), and audit writes. `warn` and `error` are also supported.
+Porto emits one JSON object per log line to the server console. `PORTO_LOG_LEVEL=info` is the default: it reports REST and OIDC request outcomes (operation, status, duration, and request ID), successful and rejected sign-ins, administrative writes, and back-channel logout delivery. Set `PORTO_LOG_LEVEL=debug` and restart Porto to see internal checkpoints for request validation, authentication, database statement types and SQL text (without bound parameters), and audit writes. `warn` and `error` are also supported.
 
 Error and warning entries include the error name, message, code, stack, and cause chain so a failure can be diagnosed without reproducing it. Porto masks configured secrets, email addresses, and values whose field name indicates a credential. It does not log request or response bodies, URL paths supplied by callers, query strings, cookies, account IDs, or bound SQL parameters. The database table `auth_events` remains the durable authentication history.
 

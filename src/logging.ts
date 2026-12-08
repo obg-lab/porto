@@ -6,7 +6,7 @@ type Fields = Record<string, unknown>;
 type Store = { operation: string; requestId: string; method?: string; sensitive: string[] };
 const levels: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 const context = new AsyncLocalStorage<Store>();
-const secretVariables = ["BETTER_AUTH_SECRET", "DATABASE_AUTH_TOKEN", "PORTO_OWNER_PASSWORD"] as const;
+const secretVariables = ["PORTO_BETTER_AUTH_SECRET", "PORTO_DATABASE_AUTH_TOKEN", "PORTO_OWNER_PASSWORD"] as const;
 const maxDepth = 5;
 const maxString = 16_384;
 const sensitiveKey = /(?:password|passwd|secret|token|authorization|cookie|credentials?|hash|digest)$/i;
@@ -82,7 +82,7 @@ export function currentRequestId() {
 }
 
 export function log(level: Level, event: string, fields: Fields = {}) {
-  const configured = process.env.LOG_LEVEL?.trim().toLowerCase();
+  const configured = process.env.PORTO_LOG_LEVEL?.trim().toLowerCase();
   const minimum = configured === "debug" || configured === "warn" || configured === "error" ? levels[configured] : levels.info;
   if (levels[level] < minimum) return;
   const store = context.getStore();
