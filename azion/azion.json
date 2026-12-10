@@ -1,14 +1,25 @@
 {
   "name": "porto",
-  "bucket": "",
+  "bucket": "porto-20261208174800",
   "preset": "opennextjs",
   "env": "production",
-  "prefix": "",
+  "prefix": "20261208180529",
   "rotate-prefix": true,
-  "function": [],
+  "not-first-run": true,
+  "function": [
+    {
+      "id": 112176,
+      "name": "porto",
+      "file": "",
+      "args": "azion/args.json",
+      "instance-id": 65657,
+      "instance-name": "",
+      "cache-id": 0
+    }
+  ],
   "application": {
-    "id": 0,
-    "name": "__DEFAULT__"
+    "id": 1796769246,
+    "name": "porto"
   },
   "domain": {
     "id": 0,
@@ -22,15 +33,46 @@
   "origin": null,
   "rules-engine": {
     "created": false,
-    "rules": null
+    "rules": [
+      {
+        "id": 1564819,
+        "name": "Set storage origin for all requests _next_static and set cache policy",
+        "phase": "request"
+      },
+      {
+        "id": 1564820,
+        "name": "Deliver Static Assets and set cache policy",
+        "phase": "request"
+      },
+      {
+        "id": 1564821,
+        "name": "Execute Function",
+        "phase": "request"
+      }
+    ]
   },
-  "cache-settings": null,
+  "cache-settings": [
+    {
+      "id": 398018,
+      "name": "porto"
+    }
+  ],
   "workloads": {
-    "id": 0,
-    "name": "",
-    "domains": null,
-    "url": "",
-    "deployment_id": null
+    "id": 1796760704,
+    "name": "porto",
+    "domains": [],
+    "url": "https://fdnm7jjezse.map.azionedge.net",
+    "deployment_id": [
+      {
+        "id": 366515,
+        "name": "porto"
+      }
+    ]
   },
-  "connectors": null
+  "connectors": [
+    {
+      "id": 240769,
+      "name": "porto"
+    }
+  ]
 }
