@@ -25,41 +25,41 @@ module.exports = {
   },
   storage: [
     {
-      name: '$BUCKET_NAME',
-      prefix: '$BUCKET_PREFIX',
+      name: 'porto-20261208174800',
+      prefix: '20261208180529',
       dir: './.edge/assets',
       workloadsAccess: 'read_write'
     }
   ],
   connectors: [
     {
-      name: '$CONNECTOR_NAME',
+      name: 'porto',
       active: true,
       type: 'storage',
       attributes: {
-        bucket: '$BUCKET_NAME',
-        prefix: '$BUCKET_PREFIX'
+        bucket: 'porto-20261208174800',
+        prefix: '20261208180529'
       }
     }
   ],
   functions: [
     {
-      name: '$FUNCTION_NAME',
+      name: 'porto',
       path: './functions/worker.js',
       bindings: {
         storage: {
-          bucket: '$BUCKET_NAME',
-          prefix: '$BUCKET_PREFIX'
+          bucket: 'porto-20261208174800',
+          prefix: '20261208180529'
         }
       }
     }
   ],
   applications: [
     {
-      name: '$APPLICATION_NAME',
+      name: 'porto',
       cache: [
         {
-          name: '$APPLICATION_NAME',
+          name: 'porto',
           browser: {
             maxAgeSeconds: 7200
           },
@@ -89,13 +89,13 @@ module.exports = {
               {
                 type: 'set_connector',
                 attributes: {
-                  value: '$CONNECTOR_NAME'
+                  value: 'porto'
                 }
               },
               {
                 type: 'set_cache_policy',
                 attributes: {
-                  value: '$APPLICATION_NAME'
+                  value: 'porto'
                 }
               },
               {
@@ -129,13 +129,13 @@ module.exports = {
               {
                 type: 'set_connector',
                 attributes: {
-                  value: '$CONNECTOR_NAME'
+                  value: 'porto'
                 }
               },
               {
                 type: 'set_cache_policy',
                 attributes: {
-                  value: '$APPLICATION_NAME'
+                  value: 'porto'
                 }
               },
               {
@@ -161,7 +161,7 @@ module.exports = {
               {
                 type: 'run_function',
                 attributes: {
-                  value: '$FUNCTION_NAME'
+                  value: 'porto'
                 }
               },
               {
@@ -173,26 +173,26 @@ module.exports = {
       },
       functionsInstances: [
         {
-          name: '$FUNCTION_INSTANCE_NAME',
-          ref: '$FUNCTION_NAME'
+          name: 'porto',
+          ref: 'porto'
         }
       ]
     }
   ],
   workloads: [
     {
-      name: '$WORKLOAD_NAME',
+      name: 'porto',
       active: true,
       infrastructure: 1,
       deployments: [
         {
-          name: '$DEPLOYMENT_NAME',
+          name: 'porto',
           current: true,
           active: true,
           strategy: {
             type: 'default',
             attributes: {
-              application: '$APPLICATION_NAME'
+              application: 'porto'
             }
           }
         }
