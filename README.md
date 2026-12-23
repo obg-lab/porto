@@ -10,7 +10,7 @@ Porto connects the tools you already run. It is not a forum, learning management
 
 ## Status
 
-The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. Public registration, the admin panel, manual access grants, and a live Discourse integration remain pending. Automated billing and advanced multi-tenancy are out of scope.
+The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. [Spec 003](docs/specs/003-mcp-oauth.md) adds OAuth authorization for an MCP server. Member access, invitations, multi-factor authentication, and the admin panel are specified but not implemented; see the [roadmap](docs/roadmap.md). Plans, automated billing, and advanced multi-tenancy are outside the MVP.
 
 The API uses Better Auth for credentials and Drizzle with libSQL for persistence. Azion is the first deployment target to validate; the instructions below run locally without a managed database account.
 
@@ -107,6 +107,7 @@ All project documentation is written in English:
 - [Product vision, scope and research context](docs/product.md)
 - [Technical direction and architecture](docs/architecture.md)
 - [Roadmap and validation criteria](docs/roadmap.md)
+- Specs in [`docs/specs`](docs/specs) and decision records in [`docs/adr`](docs/adr)
 - [Design direction and white-label requirements](docs/design-system.md)
 - [Repository context for contributors and agents](AGENTS.md)
 

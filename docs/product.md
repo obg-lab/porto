@@ -8,16 +8,22 @@ Porto manages who a member is, how they sign in, what they can access, and which
 
 ## Who uses Porto
 
-- **Community owner:** Porto's customer. The owner creates and administers a community, connects its resources, and decides which resources to include in each paid plan.
-- **Member:** The owner's customer. The member pays the owner for a plan and uses one community account across connected resources.
+- **Community owner:** Porto's customer. The owner creates and administers a community, connects its resources, and decides which members can use each resource. Paid plans will automate that decision after the MVP.
+- **Member:** The owner's customer. The member uses one community account across connected resources. In the MVP, any payment to the owner happens outside Porto.
 
 Administrators and members sign in through the same Porto account system. Access is granted separately: administrative permissions govern what someone can manage, while member entitlements govern which resources they can use. The same account can have both, but neither grants the other.
 
-For example, a member buys a forum-only plan. They can sign in to the forum and the course platform with the same community account. The forum admits them to its private area; the course platform keeps the paid course locked because their plan does not include it.
+For example, the owner gives Ana access to the forum but not to a course. She can sign in to both the forum and the course platform with the same community account. The forum admits her to its private area; the course platform keeps the course locked. When the owner adds her to a member group with access to the course, it opens.
+
+### Porto informs, the resource decides
+
+Signing in proves who Ana is. It does not open protected content. Porto tells each connected application which of its resources she is entitled to, and the application decides what to show. This lets an application offer public and private content to the same person, but it also means that **an application that ignores Porto's answer is not protected by it**. If the owner removes Ana's access, Porto notifies the applications where she is signed in. See [ADR 001](adr/001-access-model.md) for the reasons and [Spec 004](specs/004-member-access.md) for the limits.
+
+After the MVP, a paid plan will add and remove the same access automatically. Connected applications will not need to change.
 
 ## White-label member experience
 
-Community administrators can configure the logo, color palette, and heading and body fonts for all Porto-hosted member surfaces. They can change the theme in the admin interface or through an authenticated administrative API, preview changes before publication, and publish the same configuration either way. The theme does not change authentication, entitlements, the Porto admin interface, or external tools. See the [member appearance requirements](design-system.md#member-appearance-requirements) for scope and acceptance criteria.
+Planned after the MVP. Community administrators will be able to configure the logo, color palette, and heading and body fonts for all Porto-hosted member surfaces. They will change the theme in the admin interface or through an authenticated administrative API, preview changes before publication, and publish the same configuration either way. The theme does not change authentication, entitlements, the Porto admin interface, or external tools. See the [member appearance requirements](design-system.md#member-appearance-requirements) for scope and acceptance criteria.
 
 ## Platform
 
@@ -31,15 +37,16 @@ We evaluated Keycloak and decided not to use it as the foundation for the produc
 
 ## MVP
 
-- Member registration and shared sign-in and session handling for administrators and members, with separate authorization rules.
-- An admin panel for managing members, groups, roles, and entitlements.
+- Members join by invitation and can recover their password. Administrators and members share sign-in and session handling, with separate authorization rules.
+- Multi-factor authentication, required for administrators and optional for members.
+- An admin panel for managing members, member groups, administrative roles, resources, applications, and access.
 - Manual access grants without a dependency on automated billing.
-- OIDC client registration and federated sign-in for a connected site, product, or resource that supports compatible single sign-on. A Discourse forum is one example.
+- OIDC client registration and federated sign-in for a connected site, product, or resource that supports compatible single sign-on. The first two are a simple OIDC client and an MCP server; Discourse follows with its own spec.
 - Validation of serverless deployment on Azion and persistence with Turso/libSQL.
 
-The MVP succeeds when an administrator grants access, the member signs in to a connected resource with their Porto account, and the resource admits them to the protected content. A member without the grant must be denied that content even if sign-in succeeds. The first resource used to verify this workflow is an open choice.
+The MVP succeeds when an administrator grants access, the member signs in to a connected resource with their Porto account, and the resource admits them to the protected content. A member without the grant must be denied that content even if sign-in succeeds. See the [roadmap](roadmap.md) for the specs that deliver it.
 
-Out of scope for the MVP: a built-in forum, LMS, or CMS; an integration marketplace; advanced multi-tenancy; complex billing; visual workflow automation; advanced analytics; and a mobile app.
+Out of scope for the MVP: open registration; plans and automated billing; white-label settings; a built-in forum, LMS, or CMS; an integration marketplace; advanced multi-tenancy; visual workflow automation; advanced analytics; and a mobile app.
 
 ## Naming history
 

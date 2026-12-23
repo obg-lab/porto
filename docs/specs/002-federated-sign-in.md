@@ -1,6 +1,6 @@
 # Spec 002 — Federated sign-in and authentication history
 
-**Status:** Implemented and tested against local libSQL and remote Turso, including sign-in through the Azion local development runtime with compatible test clients. A deployed Azion function, a live Discourse integration, and a real back-channel logout receiver are not yet verified.
+**Status:** Implemented and tested against local libSQL and remote Turso, including sign-in through the Azion local development runtime with compatible test clients. On 2026-12-23, browser sign-in, ID token validation, session reuse, single-use codes, and sign-out also passed on the deployed Azion function with one client. Back-channel logout passed locally, on `next dev` and `azion dev`, with an HTTPS test receiver. Not yet verified: UserInfo and back-channel delivery from the deployed function, and a live Discourse integration.
 
 ## Scope
 
@@ -40,11 +40,11 @@ Use an established OIDC provider implementation after validating it in the targe
 | Authorization | `owner` and `community_admin`. Members with a still-valid admin token after demotion receive `403`; missing or invalid administrative credentials receive `401`. |
 | Validation | Require at least one return URL and allow only `openid` (required), `email`, and `profile`. The authorization request's return URL must exactly match a registered URL. The back-channel URL must be HTTPS and match the operator's `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` allowlist. |
 
-This is administrative registration, not public dynamic client registration. See the [OpenAPI contract](../openapi.json).
+This is administrative registration, not public dynamic client registration. [Spec 006](006-oidc-client-management.md) covers changing and removing clients. See the [OpenAPI contract](../openapi.json).
 
 ## Authentication history
 
-Persist authentication outcomes in an `auth_events` table. The history distinguishes:
+Persist authentication outcomes in an `auth_events` table. [Spec 007](007-authentication-history.md) covers reading it. The history distinguishes:
 
 - **Porto sign-in:** an attempt to create a browser SSO session with credentials.
 - **Federated sign-in:** a completed OIDC code exchange for a client, including when the user reused an existing Porto session. This records what Porto completed, not whether the client admitted the user.
