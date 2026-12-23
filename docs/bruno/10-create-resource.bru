@@ -1,0 +1,38 @@
+meta {
+  name: Create resource
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/admin/resources
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "key": "{{resourceKey}}",
+    "name": "Bruno Test Resource",
+    "type": "application"
+  }
+}
+
+script:pre-request {
+  bru.setVar("resourceId", "");
+  bru.setVar("resourceKey", `bruno-${Date.now()}`);
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("resourceId", res.body.resource.id);
+}
+
+tests {
+  test("Create resource succeeds", () => {
+    expect(res.status).to.equal(201);
+  });
+}

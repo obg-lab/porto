@@ -35,10 +35,10 @@ Use an established OIDC provider implementation after validating it in the targe
 
 | Item | Contract |
 | --- | --- |
-| Request | `name`, `redirectUris`, `allowedScopes`, and `backchannelLogoutUri`. Optional: `postLogoutRedirectUris`. |
+| Request | `name`, `redirectUris`, `allowedScopes`, and `backchannelLogoutUri`. Optional: `postLogoutRedirectUris` and `accessResourceIds`. |
 | Success | `201 Created` with `client_id` and `client_secret`. Return the secret only at creation and do not cache the response. |
 | Authorization | `owner` and `community_admin`. Members with a still-valid admin token after demotion receive `403`; missing or invalid administrative credentials receive `401`. |
-| Validation | Require at least one return URL and allow only `openid` (required), `email`, and `profile`. The authorization request's return URL must exactly match a registered URL. The back-channel URL must be HTTPS and match the operator's `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` allowlist. |
+| Validation | Require at least one return URL and allow only `openid` (required), `email`, `profile`, and `entitlements`. `accessResourceIds` links existing `application` resources and requires the `entitlements` scope; see [Spec 004](004-member-access.md#what-connected-applications-receive). The authorization request's return URL must exactly match a registered URL. The back-channel URL must be HTTPS and match the operator's `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` allowlist. |
 
 This is administrative registration, not public dynamic client registration. [Spec 006](006-oidc-client-management.md) covers changing and removing clients. See the [OpenAPI contract](../openapi.json).
 

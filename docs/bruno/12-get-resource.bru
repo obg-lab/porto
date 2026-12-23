@@ -1,0 +1,25 @@
+meta {
+  name: Get resource
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/api/admin/resources/{{resourceId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("resourceId")) throw new Error("Run Create resource first.");
+}
+
+tests {
+  test("Get resource succeeds", () => {
+    expect(res.status).to.equal(200);
+  });
+}

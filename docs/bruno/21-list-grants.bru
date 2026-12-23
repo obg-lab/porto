@@ -1,0 +1,26 @@
+meta {
+  name: List grants
+  type: http
+  seq: 21
+}
+
+docs {
+  Filter with `resourceId`, `userId`, or `memberGroupId`.
+}
+
+get {
+  url: {{baseUrl}}/api/admin/grants
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List grants succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.grants).to.be.an("array");
+  });
+}

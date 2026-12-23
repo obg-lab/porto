@@ -1,6 +1,6 @@
 # Spec 004 — Member access
 
-**Status:** Approved on 2026-12-23. Not implemented.
+**Status:** Approved on 2026-12-23. The API, claims, MCP check, and logout after access loss are implemented and pass integration tests and functional tests over HTTP on localhost. The browser end-to-end tests are pending, so the spec is not yet accepted. Nothing is deployed.
 
 An administrator decides which resources a member can use, sees why the member has that access, and can take it away. Connected applications receive the result. Terms and the split of responsibilities come from [ADR 001](../adr/001-access-model.md).
 
@@ -49,8 +49,10 @@ All paths require the administrative bearer token and return `Cache-Control: no-
 | `DELETE /api/admin/grants/{id}` | Remove a grant | `204` |
 | `GET /api/admin/users/{id}/access` | Effective access and its reasons | `200` |
 
-- **Errors:** `400` for invalid input; `404` for a missing or hidden target; `409` with `key_in_use`, `name_in_use`, or `grant_exists` for duplicates.
+- **Errors:** `400` for invalid input; `404` for a missing or hidden target; `409` with `key_in_use`, `name_in_use`, `audience_in_use`, or `grant_exists` for duplicates. An `api` resource whose audience is not the configured MCP resource returns `400`.
 - **Deletion:** a resource with grants or linked clients, or a member group with members or grants, returns `409 in_use`. Nothing loses access as a side effect of deleting something else.
+- **Lists:** resources, member groups, group members, and grants are returned in full, without paging. Filtering grants by a missing or hidden target returns `404`.
+- **Clearing a URL:** `PATCH` on a resource accepts `url: null`.
 - **Repeated changes:** adding an account already in the group, or removing one that is not, returns `204` and records no event.
 
 ### Preview a change
@@ -61,7 +63,7 @@ Adding or removing a grant or a group member accepts `?dryRun=true`. It runs the
 { "gained": [{ "userId": "…", "resourceId": "…" }], "lost": [], "otherAccounts": 0 }
 ```
 
-List only real changes: a member who keeps access through another grant does not lose it. `otherAccounts` counts affected accounts the actor cannot see. Return at most 100 entries in each list, plus `gainedTotal` and `lostTotal`. The result can be out of date by the time the change is saved.
+List only real changes: a member who keeps access through another grant does not lose it. `otherAccounts` counts affected accounts the actor cannot see. Return at most 100 entries in each list, plus `gainedTotal` and `lostTotal`. The lists and totals cover only accounts the actor can see. Previewing a duplicate grant returns `409`; previewing a repeated membership change returns empty lists. The result can be out of date by the time the change is saved.
 
 ### Effective access
 
@@ -83,7 +85,7 @@ A direct grant has the reason type `direct`. A resource with no applicable grant
 
 ### Account list
 
-`GET /api/admin/users` accepts `q` (part of a name or email), `group` (administrative role), `memberGroupId`, `resourceId` (entitled accounts), `limit` (default 50, maximum 100), and `cursor`. The response adds `nextCursor`, or `null` on the last page. This changes the current response, which returns every account.
+`GET /api/admin/users` accepts `q` (part of a name or email), `group` (administrative role), `memberGroupId`, `resourceId` (entitled accounts), `limit` (default 50, maximum 100), and `cursor`. The response adds `nextCursor`, or `null` on the last page. Unknown, repeated, or invalid parameters return `400`.
 
 ## What connected applications receive
 
@@ -126,7 +128,7 @@ Access ends when no applicable grant remains, whether a grant or group membershi
 | An MCP access token already issued | When it expires, at most 5 minutes later |
 
 - Send a logout token to each linked client that signed the member in during an active Porto session. The Porto session stays open, so the member can return to the application and receive current claims.
-- Commit the access change first. A failed delivery does not undo it. Make one attempt per client session and record the result.
+- Commit the access change first. A failed delivery does not undo it. Make one attempt per client sign-in and record the result. The administrative request waits for the attempts, at most 5 seconds each and in parallel.
 - The current history allows one logout delivery per session and client. That must change: a later sign-out must still notify a client that was notified about an access change.
 - Gaining access sends no notice. The member gets it on the next sign-in or UserInfo request.
 

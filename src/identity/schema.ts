@@ -44,6 +44,7 @@ export const authEvents = sqliteTable("auth_events", {
     enum: [
       "porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out",
       "access_granted", "access_revoked", "member_group_joined", "member_group_left",
+      "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted",
     ],
   }).notNull(),
   source: text("source", { enum: ["sso", "admin_api"] }).notNull(),
@@ -53,7 +54,7 @@ export const authEvents = sqliteTable("auth_events", {
   clientId: text("client_id"),
   // The administrator who made a change, and what changed. Unset for sign-in and sign-out events.
   actorId: text("actor_id"),
-  targetType: text("target_type", { enum: ["resource", "member_group"] }),
+  targetType: text("target_type", { enum: ["resource", "member_group", "client"] }),
   targetId: text("target_id"),
   details: text("details", { mode: "json" }).$type<Record<string, string>>(),
 }, (table) => [index("auth_events_session_idx").on(table.sessionId, table.type)]);

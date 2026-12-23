@@ -78,7 +78,7 @@ curl --fail-with-body -sS http://localhost:3000/api/admin/users \
 | Method and path | Input | Success |
 | --- | --- | --- |
 | `POST /api/admin/auth/login` | `email`, `password` | `200` with `accessToken`, `tokenType`, and `expiresIn` (seconds) |
-| `GET /api/admin/users` | — | `200` with `users` |
+| `GET /api/admin/users` | Optional filters, `limit` (default 50), and `cursor` | `200` with `users` and `nextCursor` |
 | `POST /api/admin/users` | `name`, `email`, `password` (12–128 characters), `group` | `201` with `user` |
 | `GET /api/admin/users/{id}` | — | `200` with `user` |
 | `PATCH /api/admin/users/{id}` | At least one of `name`, `email`, or `group` | `200` with `user` |

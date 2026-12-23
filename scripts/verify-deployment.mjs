@@ -349,9 +349,16 @@ async function ssoChecks(run, config, token, browser, send) {
 
 async function cleanup(run, token) {
   const list = async () => {
-    const response = await run.api("GET", "/api/admin/users", { token });
-    ensure(response.status === 200, `Listing for cleanup returned ${response.status}.`);
-    return selectDisposable(response.data.users, run.emails);
+    const users = [];
+    let cursor;
+    do {
+      const query = new URLSearchParams({ limit: "100", ...(cursor ? { cursor } : {}) });
+      const response = await run.api("GET", `/api/admin/users?${query}`, { token });
+      ensure(response.status === 200, `Listing for cleanup returned ${response.status}.`);
+      users.push(...response.data.users);
+      cursor = response.data.nextCursor;
+    } while (cursor);
+    return selectDisposable(users, run.emails);
   };
   for (const id of await list()) await run.api("DELETE", `/api/admin/users/${encodeURIComponent(id)}`, { token });
   const left = await list();

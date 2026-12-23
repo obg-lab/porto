@@ -4,7 +4,9 @@ Start Porto using the [local setup instructions](../../README.md#run-the-admin-a
 
 1. Select the **Local** environment. Set `adminEmail` and the secret `adminPassword` to the credentials of a local `owner` or `community_admin`. Set the secret `testUserPassword` to a password of 12–128 characters.
 2. Run **Admin login**. It captures the bearer token in a runtime variable for subsequent requests. Run it again if the token expires.
-3. Run **List users**, then **Create test member**. The create request generates a fresh test email and captures the new user's ID. Use **Get test member**, **Update test member**, and **Delete test member** in that order. Delete removes the test account created by the collection.
+3. Run **List users**, then **Create test member**. The create request generates a fresh test email and captures the new user's ID. Use **Get test member** and **Update test member**.
+
+The access requests (10–26) follow in order: create a resource and a member group, add the test member, grant the resource, read the member's effective access, then remove everything. **List users** accepts `q`, `group`, `memberGroupId`, `resourceId`, `limit`, and `cursor` query parameters. Finish with **Delete test member** (27), which removes the account created by the collection.
 4. **OIDC discovery** and **OIDC signing keys** do not require login. To use **Register OIDC client**, first add the exact `backchannelLogoutUri` from the **Local** environment (`https://app.example.com/oidc/backchannel-logout`) to `PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS` in `.env` and restart Porto. The default receiver is a placeholder, not a working logout endpoint. Each successful registration leaves a client in the database and shows its secret only in the creation response. Use a disposable local database for repeated runs.
 
 The collection does not automate browser SSO. See [Spec 002](../specs/002-federated-sign-in.md) for the browser flow and federated logout behavior.

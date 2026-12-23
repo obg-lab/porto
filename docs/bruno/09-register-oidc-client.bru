@@ -14,7 +14,9 @@ docs {
 
   The default redirect URI uses HTTPS so the request also works against a production build. For a real browser flow with `pnpm dev`, set `oidcRedirectUri` to an HTTP loopback URL such as `http://localhost:3000/oidc-test-callback`; production rejects HTTP loopback redirects.
 
-  For the MCP POC, use `allowedScopes: ["mcp:tools"]` and add `resources: ["http://localhost:3333/mcp"]` to the JSON. Use the test client's exact callback `http://127.0.0.1:4100/callback`, and approve the resource and account in Porto first. See `docs/specs/003-mcp-oauth.md`.
+  To send entitlements to the client, add `entitlements` to `allowedScopes` and the IDs of `application` resources to `accessResourceIds`.
+
+  For the MCP POC, use `allowedScopes: ["mcp:tools"]` and add `resources: ["http://localhost:3333/mcp"]` to the JSON. Use the test client's exact callback `http://127.0.0.1:4100/callback`, set the resource in Porto, and grant an `api` resource with that audience to the account first. See `docs/specs/003-mcp-oauth.md`.
 }
 
 post {

@@ -12,7 +12,6 @@ test("Porto reads its documented configuration from PORTO_ variables", (t) => {
     PORTO_ADMIN_JWT_TTL_SECONDS: "600",
     PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS: "https://app.example.test/logout",
     PORTO_OAUTH_MCP_RESOURCE_URL: "https://mcp.example.test/mcp",
-    PORTO_OAUTH_MCP_ACCOUNT_IDS: "member-one, member-two",
     PORTO_OWNER_NAME: "Test Owner",
     PORTO_OWNER_EMAIL: "owner@example.test",
     PORTO_OWNER_PASSWORD: "test-owner-password",
@@ -32,9 +31,30 @@ test("Porto reads its documented configuration from PORTO_ variables", (t) => {
   assert.deepEqual(databaseConfig(), { url: config.PORTO_DATABASE_URL, authToken: config.PORTO_DATABASE_AUTH_TOKEN });
   assert.deepEqual(authConfig(), { baseURL: "https://porto.example.test", secret: config.PORTO_BETTER_AUTH_SECRET, ttl: 600 });
   assert.deepEqual(logoutUrls(), [config.PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS]);
-  assert.deepEqual(mcpOAuthConfig(), { resource: config.PORTO_OAUTH_MCP_RESOURCE_URL, accountIds: ["member-one", "member-two"] });
+  assert.deepEqual(mcpOAuthConfig(), { resource: config.PORTO_OAUTH_MCP_RESOURCE_URL });
   assert.deepEqual(seedCredentials(), { name: config.PORTO_OWNER_NAME, email: config.PORTO_OWNER_EMAIL, password: config.PORTO_OWNER_PASSWORD });
 
   delete process.env.PORTO_DATABASE_URL;
   assert.throws(databaseConfig, /Missing or invalid PORTO_DATABASE_URL/);
+});
+
+test("the removed MCP account list is ignored with a startup warning", (t) => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const names = ["PORTO_OAUTH_MCP_RESOURCE_URL", "PORTO_OAUTH_MCP_ACCOUNT_IDS", "PORTO_LOG_LEVEL"] as const;
+  const previous = names.map((name) => [name, process.env[name]] as const);
+  t.after(() => {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  for (const name of names) delete process.env[name];
+  assert.equal(mcpOAuthConfig(), undefined);
+  assert.equal(warnings.mock.callCount(), 0);
+  process.env.PORTO_OAUTH_MCP_ACCOUNT_IDS = "former-account-id";
+  assert.equal(mcpOAuthConfig(), undefined);
+  assert.equal(warnings.mock.callCount(), 1);
+  const line = String(warnings.mock.calls[0].arguments[0]);
+  assert.match(line, /PORTO_OAUTH_MCP_ACCOUNT_IDS/);
+  assert.doesNotMatch(line, /former-account-id/);
 });

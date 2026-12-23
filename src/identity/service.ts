@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { and, eq, ne } from "drizzle-orm";
+import { and, asc, eq, gt, ne, or, sql } from "drizzle-orm";
 import { jwtVerify, SignJWT } from "jose";
+import { z } from "zod";
 import type { Database, WriteTransaction } from "./database";
 import type { Group } from "./groups";
 import { account, user } from "./schema";
+import { entitlements } from "../access/entitlements";
+import { memberGroupMembership } from "../access/schema";
 import { recordAuthEvent } from "./audit";
 import { betterAuthLogger, errorDetails, log } from "../logging";
 import { hashPassword, verifyPassword } from "./password";
@@ -15,6 +18,28 @@ type Credentials = { name: string; email: string; password: string };
 type DbReader = Database | WriteTransaction;
 const audience = "porto-admin";
 const publicFields = { id: user.id, name: user.name, email: user.email, group: user.group };
+const cursorValue = z.tuple([z.string(), z.string()]);
+
+export type UserFilters = {
+  q?: string; group?: Group; memberGroupId?: string; resourceId?: string; limit?: number; cursor?: string;
+};
+// Runs before an account is deleted and returns the work to do once the deletion is committed.
+type RemovalHook = (tx: WriteTransaction, userId: string) => Promise<() => Promise<void>>;
+
+const encodeCursor = ({ email, id }: { email: string; id: string }) =>
+  Buffer.from(JSON.stringify([email, id])).toString("base64url");
+
+function decodeCursor(cursor: string) {
+  try {
+    return cursorValue.parse(JSON.parse(Buffer.from(cursor, "base64url").toString()));
+  } catch {
+    throw new IdentityError(400, "invalid_input", "Invalid cursor.");
+  }
+}
+
+// LIKE, with the wildcards in the search text matched literally.
+const contains = (column: typeof user.name | typeof user.email, text: string) =>
+  sql`${column} like ${`%${text.replace(/[\\%_]/g, "\\$&")}%`} escape '\\'`;
 
 export class IdentityError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -74,7 +99,7 @@ async function protectLastOwner(tx: WriteTransaction, id: string) {
   if (!remaining) throw new IdentityError(409, "last_owner", "At least one owner must remain.");
 }
 
-export function createIdentity(db: Database, config: AuthConfig) {
+export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemove?: RemovalHook } = {}) {
   const auth = betterAuth({
     baseURL: config.baseURL,
     secret: config.secret,
@@ -184,13 +209,24 @@ export function createIdentity(db: Database, config: AuthConfig) {
       throw unauthorized();
     },
 
-    async list(actorId: string) {
-      const group = await actorGroup(db, actorId);
-      const users = await db.select(publicFields).from(user)
-        .where(group === "owner" ? undefined : ne(user.group, "owner"))
-        .orderBy(user.email);
+    async list(actorId: string, { q, group, memberGroupId, resourceId, limit = 50, cursor }: UserFilters = {}) {
+      const actor = await actorGroup(db, actorId);
+      const after = cursor === undefined ? undefined : decodeCursor(cursor);
+      const entitled = resourceId === undefined ? undefined
+        : (await entitlements(db, { resourceId })).map((entry) => entry.userId);
+      const rows = await db.select(publicFields).from(user).where(and(
+        actor === "owner" ? undefined : ne(user.group, "owner"),
+        q ? or(contains(user.name, q), contains(user.email, q)) : undefined,
+        group ? eq(user.group, group) : undefined,
+        memberGroupId === undefined ? undefined : sql`${user.id} in (${db.select({ id: memberGroupMembership.userId })
+          .from(memberGroupMembership).where(eq(memberGroupMembership.memberGroupId, memberGroupId))})`,
+        // One bound value, however many accounts are entitled.
+        entitled ? sql`${user.id} in (select value from json_each(${JSON.stringify(entitled)}))` : undefined,
+        after ? or(gt(user.email, after[0]), and(eq(user.email, after[0]), gt(user.id, after[1]))) : undefined,
+      )).orderBy(asc(user.email), asc(user.id)).limit(limit + 1);
+      const users = rows.slice(0, limit);
       log("debug", "auth.admin_users_listed", { count: users.length });
-      return users;
+      return { users, nextCursor: rows.length > limit ? encodeCursor(users[users.length - 1]) : null };
     },
 
     async get(actorId: string, targetId: string) {
@@ -239,7 +275,7 @@ export function createIdentity(db: Database, config: AuthConfig) {
     },
 
     async remove(actorId: string, targetId: string) {
-      const target = await db.transaction(async (tx) => {
+      const { target, afterCommit } = await db.transaction(async (tx) => {
         const group = await actorGroup(tx, actorId);
         if (actorId === targetId) {
           throw new IdentityError(403, "self_delete", "You cannot delete your own account.");
@@ -249,10 +285,13 @@ export function createIdentity(db: Database, config: AuthConfig) {
           if (group !== "owner") throw forbidden();
           await protectLastOwner(tx, targetId);
         }
+        // Sessions and sign-in links disappear with the account.
+        const afterCommit = await hooks.onRemove?.(tx, targetId);
         await tx.delete(user).where(eq(user.id, targetId));
-        return current;
+        return { target: current, afterCommit };
       }, { behavior: "immediate" });
       log("info", "auth.admin_user_deleted", { group: target.group });
+      await afterCommit?.();
     },
   };
 }

@@ -35,14 +35,15 @@ test("the Bruno collection covers every documented administrative REST operation
   const expected = Object.entries(paths)
     .filter(([path]) => path.startsWith("/api/admin/"))
     .flatMap(([path, operations]) => Object.keys(operations)
-      .filter((method) => ["get", "post", "patch", "delete"].includes(method))
-      .map((method) => `${method} ${path}`));
+      .filter((method) => ["get", "post", "put", "patch", "delete"].includes(method))
+      // Parameter names differ between the two formats; their positions must not.
+      .map((method) => `${method} ${path.replace(/\{[^}]+\}/g, "{}")}`));
   const files = (await readdir("docs/bruno")).filter((file) => file.endsWith(".bru"));
   const requests = await Promise.all(files.map(async (file) => {
     const source = await readFile(`docs/bruno/${file}`, "utf8");
-    const operation = /^(get|post|patch|delete) \{\s*url: \{\{baseUrl\}\}(\S+)/m.exec(source);
+    const operation = /^(get|post|put|patch|delete) \{\s*url: \{\{baseUrl\}\}(\S+)/m.exec(source);
     assert.ok(operation, `Invalid request in ${file}`);
-    return `${operation[1]} ${operation[2].replace(/\{\{userId\}\}/g, "{id}")}`;
+    return `${operation[1]} ${operation[2].replace(/\?.*$/, "").replace(/\{\{\w+\}\}/g, "{}")}`;
   }));
   assert.deepEqual(requests.filter((item) => item.includes(" /api/admin/")).sort(), expected.sort());
 });

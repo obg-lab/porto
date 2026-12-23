@@ -1,0 +1,36 @@
+meta {
+  name: Create member group
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/api/admin/member-groups
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "{{memberGroupName}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("memberGroupId", "");
+  bru.setVar("memberGroupName", `Bruno group ${Date.now()}`);
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("memberGroupId", res.body.memberGroup.id);
+}
+
+tests {
+  test("Create member group succeeds", () => {
+    expect(res.status).to.equal(201);
+  });
+}

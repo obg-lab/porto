@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { entitlements, type Entitlement } from "../access/entitlements";
+import { accessResource, oauthClientAccessResource } from "../access/schema";
 import { errorCategory, errorDetails, log, withSensitiveValues } from "../logging";
 import { recordAuthEvent } from "./audit";
-import type { Database } from "./database";
+import type { Database, WriteTransaction } from "./database";
 import { federationAuth, hashClientSecret } from "./federation-auth";
-import { oauthClient, oauthClientResource, oauthResource } from "./federation-schema";
+import { oauthClient, oauthClientResource, oauthResource, session as sessions } from "./federation-schema";
 import { clientInput, loginInput } from "./input";
 import { authEvents, user } from "./schema";
 import { actorGroup, type AuthConfig, IdentityError } from "./service";
@@ -12,6 +14,7 @@ import { mcpScope, type McpOAuth } from "./mcp-oauth";
 
 type Config = AuthConfig & { logoutUrls: string[]; mcp?: McpOAuth };
 type Registration = typeof clientInput._output;
+type LogoutTarget = { userId: string; sessionId: string; clientId: string; metadata: unknown };
 const logoutEvent = "http://schemas.openid.net/event/backchannel-logout";
 const aliases = {
   "/oauth/authorize": "/oauth/oauth2/authorize",
@@ -50,61 +53,115 @@ export function createFederation(db: Database, config: Config, send = fetch) {
   const auth = federationAuth(db, config, {
     session: { delete: { async after(session, ctx) {
       if (!ctx?.path || !["/sign-out", "/oauth2/end-session", "/oauth2/end-session/confirm"].includes(ctx.path)) return;
-      await deliverLogout(session);
+      await deliverSignOut(session);
     } } },
   });
 
-  async function deliverLogout(session: { id: string; userId: string }) {
+  // Claiming the event ID first keeps each delivery to a single attempt.
+  async function deliver(id: string, target: LogoutTarget, details?: Record<string, string>) {
+    const { userId, sessionId, clientId, metadata } = target;
+    const claimed = await db.insert(authEvents).values({
+      id, occurredAt: new Date(), accountId: userId, sessionId, clientId,
+      source: "sso", type: "client_sign_out", outcome: "pending", details,
+    }).onConflictDoNothing().returning({ id: authEvents.id });
+    if (!claimed.length) {
+      log("debug", "oidc.logout_delivery_skipped", { reason: "already_claimed" });
+      return;
+    }
+    let outcome: "success" | "failure" = "failure";
+    let status: number | undefined;
+    let reason = "receiver_not_allowed";
+    let failure: unknown;
+    const url = (metadata as { logoutUrl?: string } | null)?.logoutUrl;
+    try {
+      if (url && trusted.has(url)) {
+        const now = Math.floor(Date.now() / 1000);
+        const { token } = await auth.api.signJWT({ body: { payload: {
+          iss: config.baseURL, aud: clientId, sub: userId, sid: sessionId,
+          iat: now, exp: now + 120, jti: randomUUID(), events: { [logoutEvent]: {} },
+        } } });
+        const response = await send(url, {
+          method: "POST", body: new URLSearchParams({ logout_token: token }),
+          redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+        });
+        status = response.status;
+        reason = "receiver_rejected";
+        if (response.status === 200 || response.status === 204) outcome = "success";
+        await response.body?.cancel();
+      }
+    } catch (error) {
+      failure = error;
+      reason = errorCategory(error);
+    }
+    await db.update(authEvents).set({ outcome }).where(eq(authEvents.id, id));
+    log(outcome === "success" ? "info" : "warn", "oidc.logout_delivery_completed", {
+      outcome, status, reason: outcome === "failure" ? reason : undefined,
+      hasConfiguredUrl: Boolean(url), urlTrusted: Boolean(url && trusted.has(url)),
+      ...(outcome === "failure" && failure !== undefined ? { error: errorDetails(failure) } : {}),
+    });
+  }
+
+  const signedIn = and(eq(authEvents.type, "federated_sign_in"), eq(authEvents.outcome, "success"));
+
+  async function deliverSignOut(session: { id: string; userId: string }) {
     const clients = await db.selectDistinct({ clientId: oauthClient.clientId, metadata: oauthClient.metadata })
       .from(authEvents).innerJoin(oauthClient, eq(authEvents.clientId, oauthClient.clientId))
-      .where(and(eq(authEvents.sessionId, session.id), eq(authEvents.type, "federated_sign_in"), eq(authEvents.outcome, "success")));
+      .where(and(eq(authEvents.sessionId, session.id), signedIn));
     log("debug", "oidc.logout_targets_resolved", { count: clients.length });
+    await Promise.all(clients.map((client) => deliver(`logout:${session.id}:${client.clientId}`,
+      { ...client, userId: session.userId, sessionId: session.id })));
+  }
 
-    await Promise.all(clients.map(async ({ clientId, metadata }) => {
-      const id = `logout:${session.id}:${clientId}`;
-      const claimed = await db.insert(authEvents).values({
-        id, occurredAt: new Date(), accountId: session.userId, sessionId: session.id, clientId,
-        source: "sso", type: "client_sign_out", outcome: "pending",
-      }).onConflictDoNothing().returning({ id: authEvents.id });
-      if (!claimed.length) {
-        log("debug", "oidc.logout_delivery_skipped", { reason: "already_claimed" });
-        return;
-      }
-      let outcome: "success" | "failure" = "failure";
-      let status: number | undefined;
-      let reason = "receiver_not_allowed";
-      let failure: unknown;
-      const url = (metadata as { logoutUrl?: string } | null)?.logoutUrl;
-      try {
-        if (url && trusted.has(url)) {
-          const now = Math.floor(Date.now() / 1000);
-          const { token } = await auth.api.signJWT({ body: { payload: {
-            iss: config.baseURL, aud: clientId, sub: session.userId, sid: session.id,
-            iat: now, exp: now + 120, jti: randomUUID(), events: { [logoutEvent]: {} },
-          } } });
-          const response = await send(url, {
-            method: "POST", body: new URLSearchParams({ logout_token: token }),
-            redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
-          });
-          status = response.status;
-          reason = "receiver_rejected";
-          if (response.status === 200 || response.status === 204) outcome = "success";
-          await response.body?.cancel();
-        }
-      } catch (error) {
-        failure = error;
-        reason = errorCategory(error);
-      }
-      await db.update(authEvents).set({ outcome }).where(eq(authEvents.id, id));
-      log(outcome === "success" ? "info" : "warn", "oidc.logout_delivery_completed", {
-        outcome, status, reason: outcome === "failure" ? reason : undefined,
-        hasConfiguredUrl: Boolean(url), urlTrusted: Boolean(url && trusted.has(url)),
-        ...(outcome === "failure" && failure !== undefined ? { error: errorDetails(failure) } : {}),
-      });
-    }));
+  // The latest sign-in of each linked client in each live session of an account that lost access.
+  async function accessLossTargets(reader: Database | WriteTransaction, lost: Entitlement[]) {
+    if (!lost.length) return [];
+    const pairs = new Set(lost.map(({ userId, resourceId }) => `${userId}\n${resourceId}`));
+    const rows = await reader.select({
+      userId: sessions.userId, sessionId: sessions.id, clientId: oauthClient.clientId, metadata: oauthClient.metadata,
+      resourceId: oauthClientAccessResource.resourceId, signInId: authEvents.id,
+    }).from(authEvents)
+      .innerJoin(sessions, eq(sessions.id, authEvents.sessionId))
+      .innerJoin(oauthClient, eq(oauthClient.clientId, authEvents.clientId))
+      .innerJoin(oauthClientAccessResource, eq(oauthClientAccessResource.clientId, oauthClient.clientId))
+      .where(and(signedIn, gt(sessions.expiresAt, new Date()),
+        inArray(sessions.userId, [...new Set(lost.map(({ userId }) => userId))])))
+      // Sign-in times have whole-second precision, so insertion order breaks ties.
+      .orderBy(asc(authEvents.occurredAt), sql`${authEvents}.rowid`);
+    const targets = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (pairs.has(`${row.userId}\n${row.resourceId}`)) targets.set(`${row.sessionId}:${row.clientId}`, row);
+    }
+    return [...targets.values()];
+  }
+
+  // The access change is already committed, so a failure here is only reported.
+  async function deliverAccessLoss(targets: Awaited<ReturnType<typeof accessLossTargets>>) {
+    log("debug", "oidc.logout_targets_resolved", { count: targets.length });
+    const results = await Promise.allSettled(targets.map((target) =>
+      // A new sign-in starts a new client session, which may need to be ended again.
+      deliver(`logout:${target.sessionId}:${target.clientId}:access:${target.signInId}`, target, { reason: "access_change" })));
+    for (const result of results) {
+      if (result.status === "rejected") log("error", "oidc.logout_delivery_errored", { error: errorDetails(result.reason) });
+    }
+  }
+
+  async function notifyAccessLost(lost: Entitlement[]) {
+    try {
+      await deliverAccessLoss(await accessLossTargets(db, lost));
+    } catch (error) {
+      log("error", "oidc.access_loss_notification_failed", { error: errorDetails(error) });
+    }
+  }
+
+  async function prepareAccountRemoval(tx: WriteTransaction, userId: string) {
+    const targets = await accessLossTargets(tx, await entitlements(tx, { userId }));
+    return () => deliverAccessLoss(targets);
   }
 
   return {
+    notifyAccessLost,
+    prepareAccountRemoval,
+
     async register(actorId: string, input: Registration) {
       const registration = await db.transaction(async (tx) => {
         await actorGroup(tx, actorId);
@@ -116,6 +173,14 @@ export function createFederation(db: Database, config: Config, send = fetch) {
         if (resource && resource !== config.mcp?.resource) {
           throw new IdentityError(400, "invalid_input", "The MCP resource is not permitted by this installation.");
         }
+        const accessResourceIds = input.accessResourceIds ?? [];
+        if (accessResourceIds.length) {
+          const found = await tx.select({ id: accessResource.id }).from(accessResource)
+            .where(and(inArray(accessResource.id, accessResourceIds), eq(accessResource.type, "application")));
+          if (found.length !== accessResourceIds.length) {
+            throw new IdentityError(400, "invalid_input", "Access resources must be existing application resources.");
+          }
+        }
         const clientId = randomUUID();
         const clientSecret = randomBytes(32).toString("base64url");
         const now = new Date();
@@ -124,8 +189,13 @@ export function createFederation(db: Database, config: Config, send = fetch) {
           redirectUris: input.redirectUris, scopes: input.allowedScopes, tokenEndpointAuthMethod: "client_secret_basic",
           applicationType: "web", grantTypes: ["authorization_code"], responseTypes: ["code"], requirePKCE: true,
           skipConsent: true, enableEndSession: true, subjectType: "public", postLogoutRedirectUris: input.postLogoutRedirectUris,
-          metadata: { logoutUrl: input.backchannelLogoutUri }, createdAt: now, updatedAt: now,
+          // The ID token claim hook receives this metadata but not the client ID.
+          metadata: { logoutUrl: input.backchannelLogoutUri, clientId }, createdAt: now, updatedAt: now,
         });
+        if (accessResourceIds.length) {
+          await tx.insert(oauthClientAccessResource)
+            .values(accessResourceIds.map((resourceId) => ({ clientId, resourceId })));
+        }
         if (resource) {
           await tx.insert(oauthResource).values({
             id: randomUUID(), identifier: resource, name: "MCP", allowedScopes: [mcpScope],
@@ -161,7 +231,7 @@ export function createFederation(db: Database, config: Config, send = fetch) {
         id_token_signing_alg_values_supported: metadata.id_token_signing_alg_values_supported,
         code_challenge_methods_supported: metadata.code_challenge_methods_supported,
         authorization_response_iss_parameter_supported: true,
-        claims_supported: metadata.claims_supported,
+        claims_supported: [...(metadata.claims_supported ?? []), "entitlements"],
         claims_parameter_supported: metadata.claims_parameter_supported,
         subject_types_supported: metadata.subject_types_supported,
         backchannel_logout_supported: true,

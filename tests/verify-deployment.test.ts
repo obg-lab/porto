@@ -9,6 +9,7 @@ import { openLocalDatabase } from "../src/identity/database";
 import { createFederation } from "../src/identity/federation";
 import { adminApi, clientRegistrationApi } from "../src/identity/http";
 import { createIdentity } from "../src/identity/service";
+import { user } from "../src/identity/schema";
 import {
   disposableAccount, exactlyOneSucceeded, isSignInRedirect, leaksTo, pkceChallenge,
   readCallback, readConfig, selectDisposable, verifyDeployment, verifyIdToken,
@@ -127,9 +128,9 @@ async function deployment(t: TestContext) {
   };
   const emails = async () => {
     const { accessToken } = await identity.login(owner.email, owner.password);
-    return (await identity.list(await identity.authenticate(`Bearer ${accessToken}`))).map((user) => user.email);
+    return (await identity.list(await identity.authenticate(`Bearer ${accessToken}`), { limit: 100 })).users.map((user) => user.email);
   };
-  return { config, handle, emails, federation };
+  return { config, handle, emails, federation, db };
 }
 
 test("the administrative checks pass against the real handlers and clean up", async (t) => {
@@ -138,6 +139,43 @@ test("the administrative checks pass against the real handlers and clean up", as
   assert.deepEqual(report.results.filter((result) => result.status === "fail"), []);
   assert.ok(report.results.some((result) => result.status === "skip" && result.name.startsWith("SSO")));
   assert.deepEqual(await emails(), [env.PORTO_OWNER_EMAIL]);
+});
+
+test("cleanup pages through the account list to find its disposable accounts", async (t) => {
+  const { config, handle, emails, db } = await deployment(t);
+  const at = new Date();
+  // Sorted ahead of the disposable accounts, so those land on a later page.
+  await db.insert(user).values(Array.from({ length: 101 }, (_, index) => ({
+    id: `earlier-${index}`, name: "Earlier", email: `a-${index}@example.test`, createdAt: at, updatedAt: at,
+  })));
+  let patched = false;
+  const report = await verifyDeployment(config, {
+    async fetch(input, init) {
+      if (init?.method === "PATCH" && !patched) {
+        patched = true;
+        throw new Error("network down");
+      }
+      return handle(input, init);
+    },
+  });
+  assert.equal(report.results.some((result) => result.name === "Every disposable account was deleted" && result.status === "pass"), true);
+  let cursor: string | null | undefined;
+  const left: string[] = [];
+  do {
+    const login = await handle(`${config.target}/api/admin/auth/login`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: config.email, password: config.password }),
+    });
+    const { accessToken } = await login.json();
+    const page = await (await handle(`${config.target}/api/admin/users?limit=100${cursor ? `&cursor=${cursor}` : ""}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    })).json();
+    left.push(...page.users.map((item: { email: string }) => item.email));
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.equal(left.length, 102);
+  assert.ok(!left.some((email) => email.startsWith("porto-deploy-check-")));
+  assert.ok((await emails()).length);
 });
 
 test("a failure midway still deletes every disposable account and is reported", async (t) => {

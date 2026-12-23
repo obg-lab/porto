@@ -4,6 +4,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { jwt } from "better-auth/plugins";
+import { entitledResourceKeys, isEntitledToAudience } from "../access/entitlements";
 import { betterAuthLogger } from "../logging";
 import type { Database } from "./database";
 import * as schema from "./schema";
@@ -12,10 +13,16 @@ import { constantTimeEqual, hashPassword, verifyPassword } from "./password";
 import type { AuthConfig } from "./service";
 import { mcpScope, type McpOAuth } from "./mcp-oauth";
 
-export const scopes = ["openid", "profile", "email"] as const;
+export const entitlementsScope = "entitlements";
+export const scopes = ["openid", "profile", "email", entitlementsScope] as const;
 export const hashClientSecret = (secret: string) => createHash("sha256").update(secret).digest("base64url");
 export const loopbackCallback = (url: URL) => process.env.NODE_ENV !== "production"
   && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+// Calculated on each call. Without a client reference the account gets no keys.
+async function entitlementClaim(db: Database, userId: string, clientId: unknown) {
+  return { entitlements: typeof clientId === "string" ? await entitledResourceKeys(db, userId, clientId) : [] };
+}
 
 export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAuth }, databaseHooks?: BetterAuthOptions["databaseHooks"]) {
   const mcp = config.mcp;
@@ -42,10 +49,16 @@ export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAu
         resources: mcp ? [{
           identifier: mcp.resource, name: "MCP", allowedScopes: [mcpScope], accessTokenTtl: 300, signingAlgorithm: "RS256",
         }] : [],
+        async customIdTokenClaims({ user, scopes, metadata }) {
+          return scopes.includes(entitlementsScope) ? entitlementClaim(db, user.id, metadata?.clientId) : {};
+        },
+        async customUserInfoClaims({ user, scopes, jwt }) {
+          return scopes.includes(entitlementsScope) ? entitlementClaim(db, user.id, jwt.client_id ?? jwt.azp) : {};
+        },
         async customAccessTokenClaims({ user, resources, scopes }) {
           if ((resources?.length || scopes.includes(mcpScope))
             && (!mcp || resources?.length !== 1 || resources[0] !== mcp.resource
-              || scopes.length !== 1 || scopes[0] !== mcpScope || !user || !mcp.accountIds.includes(user.id))) {
+              || scopes.length !== 1 || scopes[0] !== mcpScope || !user || !(await isEntitledToAudience(db, user.id, mcp.resource)))) {
             throw new APIError("BAD_REQUEST", { error: "access_denied" });
           }
           return {};

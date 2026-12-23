@@ -1,0 +1,22 @@
+meta {
+  name: List resources
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/admin/resources
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List resources succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.resources).to.be.an("array");
+  });
+}
