@@ -1,12 +1,14 @@
 // Single-run local OAuth client. The SDK is loaded from the pinned POC checkout.
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { forwardTo, mcpTestConfig } from "./mcp-oauth-local.mjs";
 
-const resource = "http://localhost:3333/mcp";
-const issuer = "http://localhost:3000";
-const callback = new URL("http://127.0.0.1:4100/callback");
+const { issuer, resource, metadataUrl: expectedMetadataUrl, callback, upstream, tls: tlsPaths } = mcpTestConfig(process.env);
+const tls = tlsPaths && { cert: readFileSync(tlsPaths.cert), key: readFileSync(tlsPaths.key) };
 const scope = "mcp:tools";
 const { PORTO_MCP_POC_DIR, PORTO_OIDC_CLIENT_ID, PORTO_OIDC_CLIENT_SECRET } = process.env;
 if (!PORTO_MCP_POC_DIR || !PORTO_OIDC_CLIENT_ID || !PORTO_OIDC_CLIENT_SECRET) {
@@ -30,7 +32,7 @@ async function discover() {
   const challenge = anonymous.headers.get("www-authenticate");
   await anonymous.body?.cancel();
   const metadataUrl = challenge?.match(/resource_metadata="([^"]+)"/i)?.[1];
-  if (anonymous.status !== 401 || metadataUrl !== "http://localhost:3333/.well-known/oauth-protected-resource/mcp") {
+  if (anonymous.status !== 401 || metadataUrl !== expectedMetadataUrl) {
     throw new Error("Expected the MCP's 401 resource metadata challenge.");
   }
   const metadata = await localFetch(metadataUrl);
@@ -50,7 +52,19 @@ async function discover() {
   return server;
 }
 
-const metadata = await discover();
+// A deployed Porto only accepts an HTTPS resource, and `azion dev` serves HTTP.
+let proxy;
+if (new URL(resource).protocol === "https:") {
+  proxy = createTlsServer(tls, forwardTo(upstream));
+  await new Promise((ready, reject) => {
+    proxy.once("error", reject);
+    proxy.listen(Number(new URL(resource).port || 443), "localhost", ready);
+  });
+}
+const metadata = await discover().catch((error) => {
+  proxy?.close();
+  throw error;
+});
 const authorize = new URL(metadata.authorization_endpoint);
 authorize.search = new URLSearchParams({
   client_id: PORTO_OIDC_CLIENT_ID, redirect_uri: callback.href, response_type: "code", resource, scope, state,
@@ -90,7 +104,7 @@ async function callTool(code) {
 }
 
 let redeemed = false;
-const server = createServer(async (request, response) => {
+async function handleBrowser(request, response) {
   const url = new URL(request.url ?? "/", callback);
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("Referrer-Policy", "no-referrer");
@@ -114,6 +128,8 @@ const server = createServer(async (request, response) => {
     response.writeHead(502).end("OAuth/MCP test failed. Check the terminal.");
   } finally {
     server.close();
+    proxy?.close();
   }
-});
+}
+const server = callback.protocol === "https:" ? createTlsServer(tls, handleBrowser) : createServer(handleBrowser);
 server.listen(Number(callback.port), callback.hostname, () => console.log(`Open ${callback.origin}/ to sign in.`));
