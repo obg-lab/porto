@@ -5,7 +5,9 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { migrate } from "drizzle-orm/libsql/migrator";
+import { eq } from "drizzle-orm";
 import { openDatabase, openLocalDatabase } from "../src/identity/database";
+import { user } from "../src/identity/schema";
 
 test("Drizzle's Turso serverless adapter sends the database token without loading native libSQL", async (t) => {
   const rows = [
@@ -28,6 +30,79 @@ test("Drizzle's Turso serverless adapter sends the database token without loadin
   assert.equal(new Headers(options?.headers).get("authorization"), "Bearer test-database-token");
   const modules = Object.keys(createRequire(resolve("package.json")).cache);
   assert.ok(!modules.some((path) => /[/\\]node_modules[/\\]libsql[/\\]/.test(path)), "remote access must not load native libSQL");
+});
+
+// Speaks enough of the Turso HTTP protocol to expire idle streams, as the real server does.
+function tursoServer() {
+  const open = new Set<string>();
+  const statements: string[] = [];
+  let streams = 0;
+  let autocommit = true;
+  const execute = (sql: string) => {
+    statements.push(sql);
+    if (sql.startsWith("BEGIN")) autocommit = false;
+    if (sql.startsWith("COMMIT") || sql.startsWith("ROLLBACK")) autocommit = true;
+  };
+  return {
+    statements,
+    openStreams: () => open.size,
+    expireIdleStreams: () => open.clear(),
+    async fetch(input: string | URL | Request, init?: RequestInit) {
+      const body = JSON.parse(String(init?.body));
+      if (body.baton && !open.has(body.baton)) return new Response("The stream has expired due to inactivity", { status: 400 });
+      const baton = body.baton ?? `stream-${++streams}`;
+      open.add(baton);
+      if (String(input).endsWith("/v3/cursor")) {
+        execute(body.batch.steps[0].stmt.sql);
+        const entries = [
+          { baton }, { type: "step_begin", step: 0, cols: [] }, { type: "step_end", affected_row_count: 1 },
+          ...(autocommit ? [{ type: "step_begin", step: 1, cols: [] }, { type: "step_end", affected_row_count: 0 }] : []),
+        ];
+        return new Response(entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+      }
+      const results = body.requests.map((request: { type: string; sql?: string }) => {
+        if (request.type === "close") open.delete(baton);
+        if (request.type === "sequence") execute(request.sql!);
+        return { type: "ok", response: {
+          type: request.type,
+          ...(request.type === "describe" ? { result: { params: [], cols: [], is_explain: false, is_readonly: true } } : {}),
+          ...(request.type === "get_autocommit" ? { is_autocommit: autocommit } : {}),
+        } };
+      });
+      return Response.json({ baton: open.has(baton) ? baton : null, base_url: null, results });
+    },
+  };
+}
+
+test("remote queries survive an idle period without repeating a write", async (t) => {
+  const server = tursoServer();
+  t.mock.method(globalThis, "fetch", server.fetch);
+  const db = await openDatabase({ url: "libsql://database.example.test", authToken: "test-database-token" });
+  const operations = {
+    select: () => db.select({ id: user.id }).from(user).get(),
+    write: () => db.update(user).set({ name: "Ana" }).where(eq(user.id, "ana")),
+    raw: () => db.all("SELECT 1"),
+    transaction: () => db.transaction(async (tx) => { await tx.delete(user).where(eq(user.id, "ana")); }, { behavior: "immediate" }),
+  };
+  for (const operation of Object.values(operations)) await operation();
+  for (const [name, operation] of Object.entries(operations)) {
+    server.expireIdleStreams();
+    await assert.doesNotReject(operation, `${name} after an idle period`);
+  }
+  assert.equal(server.statements.filter((sql) => sql.startsWith("update")).length, 2);
+  assert.equal(server.statements.filter((sql) => sql.startsWith("delete")).length, 2);
+});
+
+test("remote queries leave no stream open and do not wait for each other", async (t) => {
+  const server = tursoServer();
+  t.mock.method(globalThis, "fetch", server.fetch);
+  const db = await openDatabase({ url: "libsql://database.example.test" });
+  await Promise.all([
+    db.select({ id: user.id }).from(user),
+    db.all("SELECT 1"),
+    db.transaction(async (tx) => { await tx.select({ id: user.id }).from(user); }),
+  ]);
+  assert.equal(server.openStreams(), 0);
 });
 
 test("the converted migrations preserve users in a database initialized by Drizzle 0.x", async (t) => {
