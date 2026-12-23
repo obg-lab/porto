@@ -41,11 +41,19 @@ export const authEvents = sqliteTable("auth_events", {
   id: text("id").primaryKey(),
   occurredAt: timestamp("occurred_at").notNull(),
   type: text("type", {
-    enum: ["porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out"],
+    enum: [
+      "porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out",
+      "access_granted", "access_revoked", "member_group_joined", "member_group_left",
+    ],
   }).notNull(),
   source: text("source", { enum: ["sso", "admin_api"] }).notNull(),
   outcome: text("outcome", { enum: ["success", "failure", "pending"] }).notNull(),
   accountId: text("account_id"),
   sessionId: text("session_id"),
   clientId: text("client_id"),
+  // The administrator who made a change, and what changed. Unset for sign-in and sign-out events.
+  actorId: text("actor_id"),
+  targetType: text("target_type", { enum: ["resource", "member_group"] }),
+  targetId: text("target_id"),
+  details: text("details", { mode: "json" }).$type<Record<string, string>>(),
 }, (table) => [index("auth_events_session_idx").on(table.sessionId, table.type)]);

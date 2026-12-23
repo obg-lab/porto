@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
@@ -124,4 +124,13 @@ test("the converted migrations preserve users in a database initialized by Drizz
 
   assert.deepEqual(await db.all("SELECT id FROM user"), [{ id: "old" }]);
   assert.deepEqual(await db.all("SELECT type FROM auth_events"), []);
+});
+
+// drizzle-kit can propose rebuilding tables that already hold accounts and clients. Dropping one can
+// cascade to every row that refers to it, so review such a migration by hand and test it with real rows.
+test("migrations do not drop or rebuild existing tables", async () => {
+  for (const name of await readdir("drizzle")) {
+    const migration = await readFile(`drizzle/${name}/migration.sql`, "utf8");
+    assert.doesNotMatch(migration, /DROP TABLE|RENAME TO|foreign_keys/i, name);
+  }
 });
