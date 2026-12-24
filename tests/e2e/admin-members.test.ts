@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import type { BrowserContext, Page } from "playwright";
 import { session as sessions } from "../../src/identity/federation-schema";
 import {
-  accessible, capture, chooseByKeyboard, type Harness, noSidewaysScroll, panelHarness, review, row, shots, tabTo,
+  acceptInvitation, accessible, capture, chooseByKeyboard, type Harness, noSidewaysScroll, panelHarness, review, row, shots, tabTo,
 } from "./admin-support";
 
 let domain: Harness;
@@ -117,28 +117,17 @@ test("an owner adds a person, gives access through a group and by hand, then rem
   things.forum = await domain.access.createResource(domain.seeded, { key: `forum-${tag}`, name: name("Fórum Discourse"), type: "application" });
   await domain.access.createGrant(domain.seeded, { resourceId: things.forum.id, memberGroupId: things.group.id });
 
-  await visit(page, "/admin/members");
-  await page.getByRole("link", { name: "Adicionar pessoa" }).click();
-  await page.getByRole("button", { name: "Adicionar pessoa" }).waitFor();
-  await page.waitForLoadState("networkidle");
-  await accessible(page, "new person");
-  await page.getByLabel("Nome", { exact: true }).fill(name("Luiza Rocha"));
-  await page.getByLabel("E-mail").fill(people.ana.email); // Already taken.
-  await page.getByLabel("Senha temporária", { exact: true }).fill(domain.password);
-  await page.getByRole("button", { name: "Adicionar pessoa" }).click();
-  await page.locator("[data-slot=field-error]", { hasText: "Já existe uma conta com este e-mail." }).waitFor();
-  assert.equal(await page.getByLabel("Nome", { exact: true }).inputValue(), name("Luiza Rocha"), "typed values are kept");
-  assert.equal(await page.getByLabel("Senha temporária", { exact: true }).inputValue(), domain.password);
-  assert.equal(await page.getByLabel("E-mail").evaluate((element) => element === document.activeElement), true,
-    "focus moves to the invalid field");
-  await accessible(page, "invalid new person");
-  await capture(page, "person-invalid");
-
+  // Added as people are now: an invitation, accepted on the page its link opens.
+  await visit(page, "/admin/members/new");
   await page.getByLabel("E-mail").fill(email("luiza"));
-  await page.getByRole("button", { name: "Adicionar pessoa" }).click();
-  await page.getByText("Pessoa adicionada.").waitFor();
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await page.getByText("Convite enviado.").waitFor();
+  await acceptInvitation((await domain.chromium.session()).page, process.env.PORTO_TEST_OUTBOX_DIR!, email("luiza"),
+    { name: name("Luiza Rocha"), password: domain.password });
+  await visit(page, `/admin/members?q=${encodeURIComponent(email("luiza"))}`);
+  await page.getByRole("link", { name: name("Luiza Rocha") }).click();
+  await page.getByRole("heading", { level: 1, name: name("Luiza Rocha") }).waitFor();
   const id = new URL(page.url()).pathname.split("/").at(-1)!;
-  assert.equal((await domain.identity.get(domain.seeded, id)).email, email("luiza"));
   await page.waitForLoadState("networkidle");
   assert.match(await row(page, things.forum.name).innerText(), new RegExp(`Bloqueado\\s+Requer o grupo ${things.group.name} ou uma concessão manual`));
   assert.match(await row(page, things.lab.name).innerText(), /Requer uma concessão manual/);
@@ -378,20 +367,14 @@ test("at 360 px each person takes a few lines, and a notice about a change shows
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await visit(page, "/admin/members/new");
-  await page.getByLabel("Nome", { exact: true }).fill(name("Vera Melo"));
   await page.getByLabel("E-mail").fill(email("vera"));
-  await page.getByLabel("Senha temporária", { exact: true }).fill(domain.password);
-  await page.getByRole("button", { name: "Adicionar pessoa" }).click();
-  const notice = page.getByText("Pessoa adicionada.");
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  const notice = page.getByText("Convite enviado.");
   await notice.waitFor();
-  await page.waitForURL((url) => !url.searchParams.has("added"));
+  await page.waitForURL((url) => !url.searchParams.has("invited"));
   assert.ok(await notice.isVisible(), "the notice stays until something else happens");
-  await page.getByLabel("Nome", { exact: true }).fill(name("Vera Reis"));
-  await page.getByRole("button", { name: "Salvar alterações" }).click();
-  await page.getByText("Alterações salvas.").waitFor();
-  await notice.waitFor({ state: "detached" });
   await page.reload();
-  await page.getByRole("heading", { level: 1, name: name("Vera Reis") }).waitFor();
+  await row(page, email("vera")).waitFor();
   assert.equal(await notice.count(), 0);
 });
 

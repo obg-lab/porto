@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
 import axe from "axe-core";
 import { desc, eq } from "drizzle-orm";
 import type { Locator, Page } from "playwright";
@@ -18,6 +19,14 @@ import { launchChromium, signInThrough } from "./support";
 
 const callback = "https://app.example.test/callback";
 export const shots = process.env.PORTO_TEST_SHOTS;
+
+/** The messages in the local outbox to an address, oldest first. They hold live links: never print them. */
+export async function mailTo(outboxDir: string, to: string) {
+  const files = await readdir(outboxDir).catch(() => [] as string[]);
+  const messages = await Promise.all(files.filter((file) => file.endsWith(".json")).sort()
+    .map(async (file) => JSON.parse(await readFile(join(outboxDir, file), "utf8")) as { kind: string; to: string; text: string }));
+  return messages.filter((message) => message.to === to);
+}
 
 export async function panelHarness(environment: Record<string, string | undefined>) {
   const setting = (name: `PORTO_TEST_${string}`) => {
@@ -101,6 +110,21 @@ export async function panelHarness(environment: Record<string, string | undefine
   };
 }
 export type Harness = Awaited<ReturnType<typeof panelHarness>>;
+
+/** A link to one of Porto's emailed pages. Next's development payload has other "token=" text, such as cookies. */
+export const emailedLink = /\?token=[0-9a-f]{64}/;
+
+/** The invited person opens the newest link sent to them, on the /invite page, and creates the account. */
+export async function acceptInvitation(page: Page, outboxDir: string, to: string, account: { name: string; password: string }) {
+  const message = (await mailTo(outboxDir, to)).filter(({ kind }) => kind === "invitation").at(-1);
+  assert.ok(message, "no invitation message");
+  await page.goto(/https?:\/\/\S+\/invite\?token=[0-9a-f]{64}/.exec(message.text)![0]);
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Nome").fill(account.name);
+  await page.getByLabel("Senha", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await page.getByRole("heading", { name: "Sua conta está pronta" }).waitFor();
+}
 
 export const row = (page: Page, text: string) => page.getByRole("row").filter({ hasText: text });
 export const review = (page: Page) => page.getByRole("region", { name: /Revisar impacto|Mudança salva/ });

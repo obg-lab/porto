@@ -24,10 +24,10 @@ A spec, or a part of one, is done only when its tests pass and its status says w
 | 2 (done on localhost) | [006 — OIDC client management](specs/006-oidc-client-management.md) | Edit, disable, and delete applications; replace secrets; link resources | 004 |
 | 3 (done on localhost) | [007 — Authentication and security history](specs/007-authentication-history.md) | A readable history of sign-ins and changes | 004 for the new event fields |
 | 4 (done on localhost) | [009 — Multi-factor authentication](specs/009-multi-factor-authentication.md) | A second factor, required for administrators | Direct sign-in from 008, delivered with it |
-| 5 (done on localhost, except invitations) | [008 — Administration panel](specs/008-admin-panel.md) | Screens for all of the above | 004, 006, 007, 009 |
-| 6 (in progress) | [005 — Member accounts](specs/005-member-accounts.md) | Invitations, password recovery, and **Minha conta** | [ADR 002](adr/002-transactional-email.md) and a Resend account |
+| 5 (done on localhost) | [008 — Administration panel](specs/008-admin-panel.md) | Screens for all of the above | 004, 006, 007, 009 |
+| 6 (done on localhost) | [005 — Member accounts](specs/005-member-accounts.md) | Invitations, password recovery, and **Minha conta** | [ADR 002](adr/002-transactional-email.md) and a Resend account |
 
-Invitations come last because an owner can already create accounts through the API. They are still required for the MVP.
+All six are done on localhost, none is deployed. Sending real invitations and recovery links needs a Resend account and a verified domain.
 
 Specs 004 and 006 depend on each other at one point: 004 needs a client linked to a resource. Deliver the `accessResourceIds` field from 006 with 004.
 

@@ -1,6 +1,6 @@
 # Spec 009 — Multi-factor authentication
 
-**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium. Setup, sign-in with a code and with a recovery code, and new recovery codes were also checked on `azion dev` with a local `sqld`. Not deployed, and not verified with a physical phone, a screen reader, other browsers, or remote Turso. Members can turn it on and off only when **Minha conta** exists ([Spec 005](005-member-accounts.md)).
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium. Setup, sign-in with a code and with a recovery code, and new recovery codes were also checked on `azion dev` with a local `sqld`. Not deployed, and not verified with a physical phone, a screen reader, other browsers, or remote Turso. Members turn it on and off in **Minha conta** ([Spec 005](005-member-accounts.md)).
 
 A stolen password must not be enough to administer a community. Administrators must use a second factor; members can choose to.
 
@@ -17,7 +17,7 @@ Out of scope: passkeys, SMS or email codes, remembered devices, a policy requiri
 | Account | Rule |
 | --- | --- |
 | `owner`, `community_admin` | Required for the panel and the administrative API. |
-| `member` | Optional. Available in **Minha conta** once [Spec 005](005-member-accounts.md) is implemented. |
+| `member` | Optional. Available in **Minha conta** ([Spec 005](005-member-accounts.md)). |
 | Any account that has set it up | Required on every new Porto sign-in, including one started by a connected application. |
 
 An administrator who has not set it up can still sign in to connected applications, because that is member access. That session cannot open the panel. A member promoted to administrator must set it up before their first administrative operation.

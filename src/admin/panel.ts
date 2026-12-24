@@ -1,5 +1,8 @@
 // The panel's reads and writes. They call the same use cases as the REST API, without HTTP.
 import { z } from "zod";
+import { invitationInput } from "../accounts/input";
+import type { createInvitations } from "../accounts/invitations";
+import type { createAccounts } from "../accounts/service";
 import { memberGroupInput, resourceEditInput, resourceInput } from "../access/input";
 import type { ChangeSummary, createAccess } from "../access/service";
 import type { createHistory } from "../history/service";
@@ -9,6 +12,7 @@ import { createInput, editInput } from "../identity/input";
 import { type createIdentity, IdentityError } from "../identity/service";
 import { describeEvent } from "./events";
 import { type ChangeKind, confirmLabel, type Impact, impactOf } from "./impact";
+import { type InvitationFilters, invitationsHref } from "./invitations";
 import { adminOperation } from "./operation";
 import { grantReasons, type MemberFilters, membersHref, roleNames, unlockText } from "./members";
 import type { RejectedStatus } from "./session";
@@ -18,6 +22,8 @@ export type AdminServices = {
   access: ReturnType<typeof createAccess>;
   history: ReturnType<typeof createHistory>;
   clients: Pick<ReturnType<typeof createClientManagement>, "list">;
+  invitations: Pick<ReturnType<typeof createInvitations>, "list" | "create" | "resend" | "cancel">;
+  accounts: Pick<ReturnType<typeof createAccounts>, "emailStatus" | "sendVerification">;
 };
 
 /** Something to remove before a deletion can happen, and where to do it. */
@@ -33,6 +39,7 @@ export type ActionResult<T = null> =
 
 const id = z.string().min(1).max(128);
 const userIdInput = z.strictObject({ userId: id });
+const invitationIdInput = z.strictObject({ invitationId: id });
 const resourceFormInput = z.strictObject({ name: z.unknown(), key: z.unknown(), type: z.unknown(), url: z.string().optional() });
 const resourceUpdateInput = z.strictObject({ resourceId: id, name: z.unknown(), url: z.string() });
 const resourceIdInput = z.strictObject({ resourceId: id });
@@ -141,7 +148,27 @@ const answers: Record<string, ActionResult<never>> = {
   resource_not_found: gone("Este recurso"),
   member_group_not_found: gone("Este grupo de membros"),
   grant_not_found: gone("Esta concessão"),
+  invitation_not_found: gone("Este convite"),
+  invitation_closed: { status: "conflict", message: "Este convite já foi aceito ou cancelado. Recarregue a página." },
+  email_already_verified: { status: "conflict", message: "Este e-mail já foi confirmado. Recarregue a página." },
 };
+
+/** An email that could not be requested: what stands in the way, or how long the hourly limit lasts. */
+async function sending<T>(run: () => Promise<T>, inTheWay: Record<string, ActionResult<never>>): Promise<ActionResult<T>> {
+  try {
+    return { status: "ok", data: await run() };
+  } catch (error) {
+    if (!(error instanceof IdentityError)) throw error;
+    if (inTheWay[error.code]) return inTheWay[error.code];
+    if (error.code !== "invitation_limit") throw error;
+    const minutes = Math.max(1, Math.ceil(Number(error.headers?.["Retry-After"]) / 60));
+    return {
+      status: "failed",
+      message: "O limite de 100 e-mails de convite por hora foi atingido. Nada foi enviado. "
+        + `Tente novamente em cerca de ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.`,
+    };
+  }
+}
 const refusals: Record<string, string> = {
   last_owner: "É preciso manter pelo menos um proprietário. Nada foi salvo.",
   self_delete: "Você não pode excluir a própria conta. Nada foi salvo.",
@@ -152,7 +179,7 @@ const refusals: Record<string, string> = {
 export function createAdminPanel({ session, services }: {
   session: () => Promise<AdminSession>; services: AdminServices;
 }) {
-  const { identity, access } = services;
+  const { identity, access, invitations, accounts } = services;
   const operation = adminOperation(session, { answers, refusals });
 
   /** A dry run answers with what would change; a real one with what did. */
@@ -249,6 +276,49 @@ export function createAdminPanel({ session, services }: {
         if (!parsed.success) return invalid(parsed.error);
         await identity.resetMfa(actorId, parsed.data.userId);
         return { status: "ok", data: null };
+      });
+    },
+
+    invitePerson(input: unknown) {
+      return operation<{ delivery: "sent" | "failed" }>(true, async ({ actorId }) => {
+        const parsed = invitationInput.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        return sending(async () => ({ delivery: (await invitations.create(actorId, parsed.data)).delivery }), {
+          invitation_pending:
+            invalidField("email", "Já há um convite pendente para este e-mail. Reenvie ou cancele o convite na lista."),
+        });
+      });
+    },
+
+    resendInvitation(input: unknown) {
+      return operation<{ delivery: "sent" | "failed" }>(true, async ({ actorId }) => {
+        const parsed = invitationIdInput.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        const conflict = (message: string): ActionResult<never> => ({ status: "conflict", message });
+        return sending(async () => ({ delivery: (await invitations.resend(actorId, parsed.data.invitationId)).delivery }), {
+          email_in_use: conflict("Já existe uma conta com este e-mail. Cancele o convite."),
+          invitation_pending:
+            conflict("Já há outro convite pendente para este e-mail. Use o outro convite ou cancele-o antes."),
+        });
+      });
+    },
+
+    cancelInvitation(input: unknown) {
+      return operation(true, async ({ actorId }) => {
+        const parsed = invitationIdInput.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        await invitations.cancel(actorId, parsed.data.invitationId);
+        return { status: "ok", data: null };
+      });
+    },
+
+    /** Sends the person a link to confirm their address. */
+    sendVerification(input: unknown) {
+      return operation<{ delivery: "sent" | "failed" }>(true, async ({ actorId }) => {
+        const parsed = userIdInput.safeParse(input);
+        if (!parsed.success) return invalid(parsed.error);
+        const { delivery } = await accounts.sendVerification(actorId, parsed.data.userId);
+        return { status: "ok", data: { delivery } };
       });
     },
 
@@ -381,12 +451,13 @@ export async function loadMember(services: AdminServices, actorId: string, userI
     if (error instanceof IdentityError && error.code === "user_not_found") return null;
     throw error;
   }
-  const [effective, groups, memberships, grants, history] = await Promise.all([
+  const [effective, groups, memberships, grants, history, { emailVerified }] = await Promise.all([
     services.access.userAccess(actorId, userId),
     services.access.listMemberGroups(actorId),
     services.access.membershipsOf(actorId, [userId]),
     services.access.listGrants(actorId, {}),
     services.history.list(actorId, { userId, limit: 10 }),
+    services.accounts.emailStatus(actorId, userId),
   ]);
   const groupName = new Map(groups.map((group) => [group.id, group.name]));
   const memberOf = memberships.get(userId) ?? [];
@@ -394,6 +465,7 @@ export async function loadMember(services: AdminServices, actorId: string, userI
   return {
     person: {
       id: account.id, name: account.name, email: account.email, group: account.group, mfaEnabled: account.mfaEnabled,
+      emailVerified,
     },
     groups: memberOf,
     otherGroups: groups.filter((group) => !joined.has(group.id)).map(({ id, name }) => ({ id, name })),
@@ -411,6 +483,16 @@ export async function loadMember(services: AdminServices, actorId: string, userI
   };
 }
 export type MemberDetail = NonNullable<Awaited<ReturnType<typeof loadMember>>>;
+
+/** Invitations, newest first. The domain leaves out owner invitations for a community_admin. */
+export async function loadInvitations(services: AdminServices, actorId: string, filters: InvitationFilters) {
+  const list = (cursor?: string) => services.invitations.list(actorId, { status: filters.status, cursor, limit: pageSize });
+  const page = await list(filters.cursor).catch((error) => {
+    if (filters.cursor && error instanceof IdentityError && error.status === 400) return list();
+    throw error;
+  });
+  return { rows: page.invitations, nextCursor: page.nextCursor };
+}
 
 /** The access matrix: which member groups include each resource, and how many manual grants it has. */
 export async function loadMatrix({ access }: AdminServices, actorId: string) {
@@ -451,12 +533,13 @@ const day = 86_400_000;
 export async function loadOverview(services: AdminServices, actorId: string, now = new Date()) {
   const { identity, access, history, clients } = services;
   const from = new Date(now.getTime() - 7 * day);
-  const [resources, apps, members, withAccess, failures] = await Promise.all([
+  const [resources, apps, members, withAccess, failures, pending] = await Promise.all([
     access.listResources(actorId),
     clients.list(actorId, { limit: 1 }),
     identity.list(actorId, { group: "member", limit: 1 }),
     access.accountsWithAccess(actorId),
     history.list(actorId, { type: "client_sign_out", outcome: "failure", from, limit: 100 }),
+    services.invitations.list(actorId, { status: "pending", limit: 100 }),
   ]);
   const steps = [
     { id: "resource", done: resources.length > 0, label: "Criar um recurso", href: "/admin/access/resources/new" },
@@ -473,5 +556,8 @@ export async function loadOverview(services: AdminServices, actorId: string, now
     failedSignOuts: failures.events.length
       ? { count: failures.events.length, more: Boolean(failures.nextCursor), href: `/admin/history?${query}` }
       : null,
+    pendingInvitations: pending.invitations.length ? {
+      count: pending.invitations.length, more: Boolean(pending.nextCursor), href: invitationsHref({ status: "pending" }),
+    } : null,
   };
 }

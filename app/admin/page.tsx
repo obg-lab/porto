@@ -10,10 +10,13 @@ import { requireAdmin, services } from "./_server";
 export const metadata: Metadata = { title: "Visão geral" };
 
 async function Overview({ actorId }: { actorId: string }) {
-  const { steps, withoutAccess, failedSignOuts } = await loadOverview(await services(), actorId);
+  const { steps, withoutAccess, failedSignOuts, pendingInvitations } = await loadOverview(await services(), actorId);
   const settingUp = steps.some((step) => !step.done);
   const failures = failedSignOuts && `${failedSignOuts.more ? "Mais de " : ""}${failedSignOuts.count} ${
     failedSignOuts.count === 1 ? "aviso de saída falhou" : "avisos de saída falharam"} nos últimos 7 dias`;
+  const invited = pendingInvitations && (pendingInvitations.count === 1
+    ? "1 convite pendente"
+    : `${pendingInvitations.more ? "Mais de " : ""}${pendingInvitations.count} convites pendentes`);
   return (
     <>
       {settingUp ? (
@@ -31,7 +34,7 @@ async function Overview({ actorId }: { actorId: string }) {
           </ol>
         </section>
       ) : null}
-      {withoutAccess || failures ? (
+      {withoutAccess || failures || invited ? (
         <section aria-labelledby="attention-title" className="attention">
           <h2 id="attention-title">Precisa de atenção</h2>
           <ul>
@@ -40,6 +43,7 @@ async function Overview({ actorId }: { actorId: string }) {
                 {withoutAccess === 1 ? "1 conta sem nenhum acesso" : `${withoutAccess} contas sem nenhum acesso`}
               </Link></li>
             ) : null}
+            {invited ? <li><Link className="card" href={pendingInvitations.href}>{invited}</Link></li> : null}
             {failures ? <li><Link className="card" href={failedSignOuts.href}>{failures}</Link></li> : null}
           </ul>
         </section>

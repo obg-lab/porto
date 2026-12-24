@@ -1,7 +1,7 @@
 "use client";
 
-// Changing an active second factor. The actions come from the page, so the panel and, later, "Minha conta"
-// (Spec 005, which adds removal for members) can each apply their own checks.
+// Changing an active second factor. The actions come from the page, so the panel and "Minha conta" can each
+// apply their own checks. Removal is offered only where its action is given: to members.
 import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { PasswordInput, PasswordInputControl } from "@ui-sdk/react/password-input";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,9 @@ import styles from "./mfa.module.css";
 import { RecoveryCodes } from "./recovery-codes";
 
 type ChangeAction = (state: ChangeState, form: FormData) => Promise<ChangeState>;
-export type SettingsActions = { replace: ChangeAction; createCodes: ChangeAction; confirm: ConfirmAction };
+export type SettingsActions = {
+  replace: ChangeAction; createCodes: ChangeAction; confirm: ConfirmAction; remove?: ChangeAction;
+};
 
 const changes: Record<Intent, { title: string; description: string; open: string; submit: string; done: string }> = {
   replace: {
@@ -27,18 +29,24 @@ const changes: Record<Intent, { title: string; description: string; open: string
     description: "Use se perdeu os códigos ou se outra pessoa pode tê-los visto. Os antigos deixam de valer.",
     open: "Gerar novos códigos", submit: "Gerar códigos", done: "Novos códigos de recuperação ativos.",
   },
+  remove: {
+    title: "Remover o segundo fator",
+    description: "Sua conta volta a pedir só a senha, e os códigos de recuperação deixam de valer.",
+    open: "Remover segundo fator", submit: "Confirmar remoção", done: "Segundo fator removido.",
+  },
 };
 
 function Change({ intent, actions, signInHref, onClose, onDone }: {
   intent: Intent; actions: SettingsActions; signInHref: string; onClose: () => void; onDone: () => void;
 }) {
   const [state, submit, pending] = useActionState<ChangeState, FormData>(
-    intent === "replace" ? actions.replace : actions.createCodes, { status: "idle" });
+    { replace: actions.replace, codes: actions.createCodes, remove: actions.remove! }[intent], { status: "idle" });
   const [password, setPassword] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (state.status === "error" && state.field === "password") input.current?.focus();
   }, [state]);
+  useEffect(() => { if (state.status === "removed") onDone(); }, [state, onDone]);
 
   if (state.status === "codes") return <RecoveryCodes codes={state.recoveryCodes} continueLabel="Concluir" onContinue={onDone} />;
   if (state.status === "scan") {
@@ -60,15 +68,15 @@ function Change({ intent, actions, signInHref, onClose, onDone }: {
       <CodeField attempt={state} error={error("proof")} />
       {state.status === "error" && !state.field ? <p role="alert" className={styles.error}>{state.message}</p> : null}
       <div className={styles.row}>
-        <button className={styles.primary} type="submit" disabled={pending}>{pending ? "Verificando…" : changes[intent].submit}</button>
+        <button className={intent === "remove" ? `${styles.primary} ${styles.danger}` : styles.primary} type="submit" disabled={pending}>{pending ? "Verificando…" : changes[intent].submit}</button>
         <button className={styles.secondary} type="button" onClick={onClose}>Cancelar</button>
       </div>
     </form>
   );
 }
 
-export function SecondFactorSettings({ actions, recoveryCodesLeft, signInHref }: {
-  actions: SettingsActions; recoveryCodesLeft: number; signInHref: string;
+export function SecondFactorSettings({ actions, recoveryCodesLeft, signInHref, onRemoved }: {
+  actions: SettingsActions; recoveryCodesLeft: number; signInHref: string; onRemoved?: () => void;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState<Intent>();
@@ -82,6 +90,7 @@ export function SecondFactorSettings({ actions, recoveryCodesLeft, signInHref }:
     setOpen(undefined);
     setClosed(intent);
     setDone(message);
+    if (intent === "remove" && message) onRemoved?.();
     if (message) router.refresh();
   }
 
@@ -91,7 +100,7 @@ export function SecondFactorSettings({ actions, recoveryCodesLeft, signInHref }:
       <p>
         {recoveryCodesLeft === 1 ? "Resta 1 código de recuperação." : `Restam ${recoveryCodesLeft} códigos de recuperação.`}
       </p>
-      {(Object.keys(changes) as Intent[]).map((intent) => (
+      {(Object.keys(changes) as Intent[]).filter((intent) => intent !== "remove" || actions.remove).map((intent) => (
         <section key={intent} className={styles.card} aria-labelledby={`${intent}-title`}>
           <h2 id={`${intent}-title`}>{changes[intent].title}</h2>
           <p>{changes[intent].description}</p>

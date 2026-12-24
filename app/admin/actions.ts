@@ -21,6 +21,24 @@ export async function createPerson(input: unknown) {
   return result;
 }
 
+export async function invitePerson(input: unknown) {
+  const result = revalidate(await (await adminPanel()).invitePerson(input));
+  if (result.status === "ok") redirect(`/admin/members/invitations?invited=${result.data.delivery}`);
+  return result;
+}
+
+export async function resendInvitation(input: unknown) {
+  return revalidate(await (await adminPanel()).resendInvitation(input));
+}
+
+export async function cancelInvitation(input: unknown) {
+  return revalidate(await (await adminPanel()).cancelInvitation(input));
+}
+
+export async function sendVerification(input: unknown) {
+  return revalidate(await (await adminPanel()).sendVerification(input));
+}
+
 export async function updatePerson(input: unknown) {
   return revalidate(await (await adminPanel()).updatePerson(input));
 }

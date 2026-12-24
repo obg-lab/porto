@@ -102,6 +102,9 @@
 
 .control:focus-visible, .submit:focus-visible { outline: 2px solid var(--sso-focus); outline-offset: 2px; }
 
+.forgot { justify-self: start; display: inline-flex; align-items: center; min-height: 2.75rem; margin: -.375rem 0; font-size: .875rem; font-weight: 600; color: var(--sso-petroleum); text-decoration: underline; text-underline-offset: .2em; }
+.forgot:focus-visible { outline: 2px solid var(--sso-focus); outline-offset: 2px; }
+
 .submit {
   min-height: 2.75rem;
   background: var(--sso-petroleum);

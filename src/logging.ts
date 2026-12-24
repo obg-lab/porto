@@ -158,6 +158,25 @@ export function traceSignIn(run: () => Promise<Response | undefined>) {
   });
 }
 
+/**
+ * For a Server Action that answers with a status: correlates its lines, gives `withSensitiveValues` a request to
+ * work in, and records the outcome. A failure is logged by category only, because a database error's message
+ * carries the query's values. Redirect outside it: Next does that by throwing.
+ */
+export function traceAction<T extends { status: string }>(operation: string, run: () => Promise<T>) {
+  return trace(operation, "POST", async (_, elapsed) => {
+    try {
+      const result = await run();
+      log("info", "request.completed", { outcome: result.status, durationMs: elapsed() });
+      return result;
+    } catch (error) {
+      log("error", "request.unexpected_error", { category: errorCategory(error) });
+      log("error", "request.completed", { outcome: "error", durationMs: elapsed() });
+      throw error;
+    }
+  });
+}
+
 export function apiRoute<Args extends unknown[]>(
   operationName: string | ((request: Request) => string),
   handler: (request: Request, ...args: Args) => Promise<Response>,

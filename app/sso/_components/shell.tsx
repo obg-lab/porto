@@ -1,5 +1,6 @@
 // The frame of every Porto-hosted sign-in screen.
 import Image from "next/image";
+import { Fragment } from "react";
 import styles from "../sign-in/sign-in.module.css";
 
 function PortalMark() {
@@ -19,7 +20,8 @@ export function SsoShell({ children }: { children: React.ReactNode }) {
         <p className={styles.brandName}>Porto</p>
         <p>Uma conta para acessar seus espaços.</p>
       </header>
-      <section className={styles.body}>{children}</section>
+      {/* The keyed Fragment keeps React hydrating content that arrives late: see app/admin/_components/shell.tsx. */}
+      <section className={styles.body}><Fragment key="late">{children}</Fragment></section>
       <footer className={styles.footer}><PortalMark /> Identidade protegida pelo Porto</footer>
     </main>
   );

@@ -8,7 +8,7 @@ import { IdentityError } from "../identity/service";
 import { adminOperation, type CurrentAdmin } from "./operation";
 import type { ActionResult, AdminServices } from "./panel";
 
-export type AppServices = AdminServices & {
+export type AppServices = Omit<AdminServices, "invitations" | "accounts"> & {
   clients: ReturnType<typeof createClientManagement>
     & { register: ReturnType<typeof createFederation>["register"] };
 };

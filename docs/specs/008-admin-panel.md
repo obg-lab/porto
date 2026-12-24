@@ -1,6 +1,6 @@
 # Spec 008 — Administration panel
 
-**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, except invitations and the link to the member area, which wait for [Spec 005](005-member-accounts.md). End-to-end tests in Chromium cover criterion 1 on an empty installation, at 1440 px and again at 360 px with only the keyboard, and automated accessibility checks on each screen. Page hydration and the lists' second pages were also checked on `azion dev`. Not deployed, and not verified with a screen reader, other browsers, or remote Turso. Compared with the Figma administration frames on 2026-12-23; see [Prototype differences](#prototype-differences).
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, including invitations and the link to the member area from [Spec 005](005-member-accounts.md). End-to-end tests in Chromium cover criterion 1 on an empty installation, at 1440 px and again at 360 px with only the keyboard, and automated accessibility checks on each screen. Page hydration and the lists' second pages were also checked on `azion dev`. Not deployed, and not verified with a screen reader, other browsers, or remote Turso. Compared with the Figma administration frames on 2026-12-23; see [Prototype differences](#prototype-differences).
 
 An owner runs their community without using an API client. This spec defines screens and browser access. Business rules stay in the specs it links to.
 
@@ -11,7 +11,7 @@ An owner or community administrator, usually on a desktop, between other tasks. 
 ## Scope
 
 - Sign-in to the panel, navigation, and the screens below.
-- Interface for Specs 001, 004, 006, 007, and 009, and for invitations when [Spec 005](005-member-accounts.md) is implemented.
+- Interface for Specs 001, 004, 006, 007, and 009, and for the invitations of [Spec 005](005-member-accounts.md).
 
 Out of scope: plans, payments, more than one community, community creation, white-label settings, charts, bulk actions, and a member portal.
 
@@ -53,7 +53,7 @@ For a new installation, show the real remaining steps: create a resource, connec
 - **Detail:** profile, member groups, **Acessos efetivos**, recent events, and account actions.
 - **Acessos efetivos** lists every resource with "Liberado" or "Bloqueado" and the reason: "Grupo Oficina" or "Concessão manual". When blocked, say what would unlock it, such as "Requer o grupo Oficina ou uma concessão manual".
 - **Conceder acesso manual** opens a form with the resource, then the review. State that it does not change the member's groups.
-- **Adding a person:** until Spec 005 is implemented, the form asks for a temporary password that the administrator must share. Afterwards, invitations replace it.
+- **Adding a person:** the panel sends an invitation ([Spec 005](005-member-accounts.md)). Only when email is not configured, the form asks for a temporary password that the administrator must share, because otherwise that installation could not add anyone. The page says what the operator must configure.
 
 ### Grupos e recursos
 
@@ -97,7 +97,7 @@ Use the frames for layout, tone, and components. This spec decides content and b
 | [Detalhe do membro](https://www.figma.com/design/Hl3qN1BFjUgASgUlKnFDgJ?node-id=2-826), [Conceder acesso manual](https://www.figma.com/design/Hl3qN1BFjUgASgUlKnFDgJ?node-id=2-1238) | Effective access with a status and a reason | Remove the plan and payments; add groups and recent events |
 
 - **Not used:** Pagamentos, community selection and creation, Configurações, and appearance. "Ambiente de teste" and the date in the footer belong to the prototype.
-- **"Abrir área do membro"** links to `/account` when Spec 005 is implemented. Until then, omit it.
+- **"Abrir área do membro"** links to `/account`.
 - **No frames exist** for Aplicativos, Histórico, adding a person, managing member groups, the second factor, or access denied. Design them with the `impeccable` skill, from the same components, before building each one.
 - **Visual reference:** Manrope for headings, Inter for text, `#123D43` as the main color, `#D9F58D` as the accent, and `#F6F5EF` as the background. Labels in the frames are small; check their size and contrast against WCAG AA rather than copying them.
 

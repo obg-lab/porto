@@ -4,17 +4,44 @@ import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
   AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog";
-import { Field, FieldError, FieldLabel } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useRef, useState } from "react";
 import type { MemberDetail } from "@/src/admin/panel";
-import { removePerson, resetSecondFactor, updatePerson } from "../../actions";
+import { removePerson, resetSecondFactor, sendVerification, updatePerson } from "../../actions";
+import { EmailNotConfigured } from "../../_components/email-not-configured";
 import { CheckIcon, MinusIcon, PlusIcon } from "../../_components/icons";
 import { Outcome, useAction, useFocusInvalid } from "../../_components/outcome";
 import { ChangeReview } from "../../_components/review";
 import { useReview } from "../../_components/use-review";
 
 type Person = MemberDetail["person"];
+
+/** Shown while the address is unverified. `missing` names the setting that keeps email from being sent. */
+export function EmailVerification({ person, missing }: { person: Person; missing: string | null }) {
+  const { result, pending, run } = useAction(sendVerification);
+  return (
+    <section className="card" aria-labelledby="verification-title">
+      <h2 id="verification-title">Confirmação do e-mail</h2>
+      <p>O endereço {person.email} ainda não foi confirmado. Sem a confirmação, a pessoa não consegue recuperar a senha por e-mail.</p>
+      {missing ? (
+        <EmailNotConfigured variable={missing}>Até lá, o Porto não envia o link de verificação.</EmailNotConfigured>
+      ) : (
+        <>
+          <Outcome result={result} />
+          {result?.status === "ok" ? (
+            result.data.delivery === "sent"
+              ? <p className="notice success" role="status">Link enviado para {person.email}. Ele vale por 24 horas.</p>
+              : <p className="notice warning" role="alert">O e-mail não saiu. Tente enviar de novo. Se continuar falhando, peça ao operador para conferir o envio de e-mail.</p>
+          ) : null}
+          <button type="button" className="button secondary" disabled={pending} onClick={() => run({ userId: person.id })}>
+            {pending ? "Enviando…" : "Enviar link de verificação"}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
 
 export function Groups({ person, groups, otherGroups }: {
   person: Person; groups: MemberDetail["groups"]; otherGroups: MemberDetail["otherGroups"];
@@ -134,8 +161,10 @@ export function Access({ person, access }: { person: Person; access: MemberDetai
   );
 }
 
-export function Account({ person, roles, canEdit, canDelete, canReset }: {
+export function Account({ person, roles, canEdit, canDelete, canReset, notifies }: {
   person: Person; roles: { value: string; label: string }[]; canEdit: boolean; canDelete: boolean; canReset: boolean;
+  /** Whether changing the address sends a notice to the current one. */
+  notifies: boolean;
 }) {
   const reset = useAction(resetSecondFactor);
   const edit = useAction(updatePerson);
@@ -159,6 +188,9 @@ export function Account({ person, roles, canEdit, canDelete, canReset }: {
           <Field name="email" className="field" invalid={errors.email ? true : undefined}>
             <FieldLabel>E-mail</FieldLabel>
             <Input type="email" defaultValue={person.email} maxLength={254} required />
+            <FieldDescription>
+              Se você mudar o e-mail, o novo endereço fica como não confirmado{notifies ? " e o endereço atual recebe um aviso" : ""}.
+            </FieldDescription>
             <FieldError>{errors.email}</FieldError>
           </Field>
           <label className="field">Papel administrativo

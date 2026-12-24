@@ -10,7 +10,7 @@ import { createRemoteJWKSet } from "jose";
 import type { Locator, Page } from "playwright";
 import { createRelyingParty, relyingPartyServer } from "../../scripts/reference-relying-party.mjs";
 import { startPorto } from "../functional/server";
-import { chooseByKeyboard, noSidewaysScroll, shots, tabTo } from "./admin-support";
+import { chooseByKeyboard, mailTo, noSidewaysScroll, shots, tabTo } from "./admin-support";
 import { launchChromium, nextCode } from "./support";
 
 /** How someone operates the screens: with a mouse, or with nothing but the keyboard. */
@@ -155,15 +155,27 @@ async function journey(width: number, keyboard: boolean) {
     await activate(owner, once.getByRole("button", { name: "Já guardei, ocultar o segredo" }));
     await once.waitFor({ state: "detached" });
 
-    // Step 3: the member.
+    // Step 3: the member is invited, and creates the account from the emailed link.
     await followStep("Adicionar um membro");
     await heading("Adicionar pessoa");
-    await type(owner, owner.getByLabel("Nome", { exact: true }), member.name);
     await type(owner, owner.getByLabel("E-mail"), member.email);
-    await type(owner, owner.getByLabel("Senha temporária", { exact: true }), member.password);
-    await activate(owner, owner.getByRole("button", { name: "Adicionar pessoa" }));
-    await owner.getByText("Pessoa adicionada.").waitFor();
-    const memberPath = new URL(owner.url()).pathname;
+    await activate(owner, owner.getByRole("button", { name: "Enviar convite" }));
+    await owner.getByText("Convite enviado.").waitFor();
+    await settled(owner);
+    await screen("invited");
+    await navigate("Visão geral");
+    assert.deepEqual(await stepStates(), ["Feito", "Feito", "Falta", "Falta"], "an invitation is not yet a member");
+    await owner.getByRole("link", { name: "1 convite pendente" }).waitFor();
+
+    // The invited person, in a browser of their own.
+    const [invitation] = await mailTo(environment.PORTO_TEST_OUTBOX_DIR, member.email);
+    const { page: invited } = await open();
+    await invited.goto(/https?:\/\/\S+\/invite\?token=[0-9a-f]{64}/.exec(invitation.text)![0]);
+    await settled(invited);
+    await type(invited, invited.getByLabel("Nome"), member.name);
+    await type(invited, invited.getByLabel("Senha", { exact: true }), member.password);
+    await activate(invited, invited.getByRole("button", { name: "Criar minha conta" }));
+    await invited.getByRole("heading", { name: "Sua conta está pronta" }).waitFor();
 
     // Step 4: a group that includes the resource.
     await followStep("Dar acesso a um recurso");
@@ -210,6 +222,7 @@ async function journey(width: number, keyboard: boolean) {
     await navigate("Membros");
     await activate(owner, owner.getByRole("link", { name: member.name }));
     await heading(member.name);
+    const memberPath = new URL(owner.url()).pathname;
     const access = owner.getByRole("row").filter({ hasText: resource.name });
     assert.match((await access.innerText()).replace(/\s+/g, " "),
       new RegExp(`Bloqueado.*Requer o grupo ${groupName} ou uma concessão manual`));

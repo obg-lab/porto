@@ -1,7 +1,10 @@
 // Browser and process helpers for the end-to-end tests. Nothing here prints passwords, tokens or cookies.
+import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { chromium, type Page, type Response as PageResponse } from "playwright";
+import { join } from "node:path";
+import axe from "axe-core";
+import { chromium, type Locator, type Page, type Response as PageResponse } from "playwright";
 import { base32Decode, totp } from "../../src/mfa/totp";
 
 export async function freePort() {
@@ -134,4 +137,42 @@ export async function signInToPanel(
   await page.waitForURL(`${origin}${path}`);
   await page.waitForLoadState("networkidle");
   return factor;
+}
+
+/** WCAG 2.2 AA rules over the page's main region. */
+export async function assertAccessible(page: Page, state: string) {
+  await page.addScriptTag({ content: axe.source });
+  const violations = await page.evaluate(async () => {
+    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document.querySelector("main")!, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+    });
+    return violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+  assert.deepEqual(violations, [], state);
+}
+
+/** Checks the screen at 360 px, and saves it at the three reviewed widths when `shots` is a directory. */
+export async function reviewScreen(page: Page, state: string, shots?: string) {
+  const before = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 800 });
+  const [content, window] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+  assert.ok(content <= window, `${state}: ${content} px of content in ${window} px`);
+  await assertAccessible(page, state);
+  for (const width of shots ? [360, 768, 1440] : []) {
+    await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
+    await page.screenshot({
+      path: join(shots!, `${state}-${width}.png`), fullPage: true, caret: "initial", style: "nextjs-portal{display:none}",
+    });
+  }
+  await page.setViewportSize(before);
+}
+
+/** Moves the focus to a control with the keyboard only. */
+export async function tabTo(page: Page, target: Locator) {
+  await target.waitFor();
+  for (let presses = 0; presses < 80; presses++) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  assert.fail("The control cannot be reached with Tab.");
 }

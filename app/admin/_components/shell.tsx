@@ -61,6 +61,7 @@ export function Shell({ community, items, person, role, children }: {
           </nav>
           <div className="account">
             <p><strong>{person}</strong><span>{role}</span></p>
+            <Link className="button on-dark" href="/account" onClick={() => setOpenOn(null)}>Abrir área do membro</Link>
             <Link className="button on-dark" href="/admin/security" aria-current={active("/admin/security") ? "page" : undefined}
               onClick={() => setOpenOn(null)}>Segurança da conta</Link>
             <SignOutButton className="button on-dark" />

@@ -29,7 +29,7 @@ test("the application builds without a Porto environment and renders the panel o
   });
   // ƒ marks a route rendered on each request; ○ would be a page prerendered at build time.
   const routes = [
-    "/admin", "/admin/members", "/admin/members/new", "/admin/members/[userId]", "/admin/access",
+    "/admin", "/admin/members", "/admin/members/new", "/admin/members/invitations", "/admin/members/[userId]", "/admin/access",
     "/admin/access/resources/new", "/admin/access/resources/[resourceId]", "/admin/access/groups/new", "/admin/access/groups/[groupId]",
     "/admin/apps", "/admin/apps/new", "/admin/apps/[clientId]", "/admin/history", "/admin/security",
     "/sso/sign-in", "/sso/second-factor", "/sso/mfa/setup",

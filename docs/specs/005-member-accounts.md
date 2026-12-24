@@ -1,6 +1,6 @@
 # Spec 005 — Member accounts
 
-**Status:** Approved on 2026-12-23. In progress; not yet accepted. The server side (`src/accounts`) passes integration tests and functional tests over HTTP on localhost, with the local outbox. The screens and their end-to-end tests are pending. No real email was sent, and nothing was run on Azion. Depends on [ADR 002](../adr/002-transactional-email.md).
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium that read the links from the local outbox. The link pages, recovery, password change, and **Minha conta** were also checked on `azion dev` with a local `sqld`. Not deployed: no real email was sent, and it was not verified with a screen reader, a physical phone, other browsers, or remote Turso. The registration frame in Figma was not inspected. Depends on [ADR 002](../adr/002-transactional-email.md).
 
 A person joins by invitation, chooses their own password, and can recover the account without help from an administrator.
 
@@ -46,7 +46,7 @@ These paths require the administrative bearer token. Status is `pending`, `accep
 
 The new account has **no grants**. The final page says that the account is ready and that the community defines its access. It does not sign the person in.
 
-`POST /api/admin/users`, where an administrator sets the password, remains for automation. The panel uses invitations.
+`POST /api/admin/users`, where an administrator sets the password, remains for automation. The panel uses invitations, except in an installation without email, where it still asks for a temporary password.
 
 ## Email verification
 
@@ -96,8 +96,10 @@ Record `invitation_sent`, `invitation_canceled`, `invitation_accepted`, `email_v
 - **Administrative tokens** carry `iat` in milliseconds, so a token issued just before a password change is rejected and one issued just after works.
 - **Return to the application** works while its signed request is valid, 10 minutes. After that, the person starts again from the application.
 - Invitations for an `owner` are hidden from a `community_admin` in the history too.
+- **Link pages** send `Referrer-Policy: no-referrer` as a response header, and remove the token from the address and the history entry once loaded. Only the request that opens the link carries the token in its address, so an ingress access log can still record it.
+- **Minha conta** asks for a new sign-in when the session is older than 12 hours, because changes there need a recent one.
 
-Known limits: a sign-in that checked the old password in the instant before a reset can still create a session; recovery requests need a rate limit at the ingress, as sign-in does, because each one adds an event; and invitations keep the invited address until someone defines a retention period.
+Known limits: a sign-in that checked the old password in the instant before a reset can still create a session; an access token that an application already holds works until it expires, as after any sign-out ([ADR 001](../adr/001-access-model.md)); recovery requests need a rate limit at the ingress, as sign-in does, because each one adds an event; and invitations keep the invited address until someone defines a retention period.
 
 ## Interface requirements
 

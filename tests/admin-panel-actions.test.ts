@@ -1,23 +1,25 @@
 // Every panel Server Action is one of these operations, called directly here with each kind of session.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { oauthClientAccessResource } from "../src/access/schema";
+import { createInvitations } from "../src/accounts/invitations";
+import { createAccounts } from "../src/accounts/service";
 import { createAccess } from "../src/access/service";
 import {
-  createAdminPanel, loadGroup, loadMatrix, loadMember, loadMembers, loadOverview, loadResource, type AdminServices,
+  createAdminPanel, loadGroup, loadInvitations, loadMatrix, loadMember, loadMembers, loadOverview, loadResource, type AdminServices,
 } from "../src/admin/panel";
 import { createHistory } from "../src/history/service";
 import { createBrowserSession } from "../src/identity/browser-session";
 import { createClientManagement } from "../src/identity/client-management";
 import { openLocalDatabase } from "../src/identity/database";
 import { oauthClient, session as sessions } from "../src/identity/federation-schema";
-import { authEvents, mfaFactor, user } from "../src/identity/schema";
+import { accountAttempt, authEvents, invitation, mfaFactor, user } from "../src/identity/schema";
 import { createIdentity } from "../src/identity/service";
 
 const config = { baseURL: "http://localhost:3000", secret: "test-only-secret-with-more-than-32-characters", ttl: 900 };
@@ -35,7 +37,19 @@ async function fixture(t: TestContext) {
   await identity.seed(() => ({ name: "Marina", email: "owner@example.test", password }));
   const access = createAccess(db);
   const clients = createClientManagement(db, new Set(), { sessionsOf: async () => [], send: async () => {} } as never);
-  const services = { identity, access, history: createHistory(db), clients } satisfies AdminServices;
+  // The local outbox; a test can put a file where the directory should be, so that every send fails.
+  const outboxDir = join(directory, "outbox");
+  const email = {
+    env: { NODE_ENV: "test", PORTO_EMAIL_PROVIDER: "outbox", PORTO_BETTER_AUTH_URL: config.baseURL }, outboxDir,
+  };
+  const invitations = createInvitations(db, { email });
+  const browser = createBrowserSession(db, async (headers) => {
+    // The cookie reader is replaced by a header naming the session; every other check is the real one.
+    const id = headers.get("x-test-session");
+    return id ? { session: { id } } : null;
+  });
+  const accounts = createAccounts(db, { secret: config.secret, browser, email, endSessions: async () => async () => {} });
+  const services = { identity, access, history: createHistory(db), clients, invitations, accounts } satisfies AdminServices;
   const ownerId = (await db.select({ id: user.id }).from(user).get())!.id;
   const create = async (name: string, group: "community_admin" | "member") =>
     (await identity.create(ownerId, { name, group, email: `${name.toLowerCase()}@example.test`, password })).id;
@@ -44,11 +58,6 @@ async function fixture(t: TestContext) {
     ana: await create("Ana", "member"), caio: await create("Caio", "member"),
   };
 
-  // The cookie reader is replaced by a header naming the session; every other check is the real one.
-  const browser = createBrowserSession(db, async (headers) => {
-    const id = headers.get("x-test-session");
-    return id ? { session: { id } } : null;
-  });
   async function signIn(userId: string, options: { age?: number; mfa?: boolean; factor?: boolean } = {}) {
     const { age = 0, mfa = true, factor = true } = options;
     const id = randomUUID();
@@ -70,11 +79,17 @@ async function fixture(t: TestContext) {
 
   const resource = await access.createResource(ownerId, { key: "lab", name: "Laboratório de Git", type: "application" });
   const group = await access.createMemberGroup(ownerId, { name: "Oficina" });
-  return { db, services, ids, signIn, panelFor, resource, group };
+  const invite = (to: string, group: "member" | "owner" = "member") => invitations.create(ownerId, { email: to, group });
+  const sent = async () => (await readdir(outboxDir).catch(() => [] as string[])).filter((name) => name.endsWith(".json")).length;
+  const failSends = async () => {
+    await rm(outboxDir, { recursive: true, force: true });
+    await writeFile(outboxDir, "not a directory");
+  };
+  return { db, services, ids, signIn, panelFor, resource, group, invite, sent, failSends, outboxDir };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-function everyOperation(panel: ReturnType<typeof createAdminPanel>, f: Fixture) {
+function everyOperation(panel: ReturnType<typeof createAdminPanel>, f: Fixture & { invitationId: string }) {
   const change = { kind: "grant" as const, resourceId: f.resource.id, userId: f.ids.ana };
   return {
     createPerson: () => panel.createPerson({ name: "Nova", email: "nova@example.test", password, group: "member" }),
@@ -89,6 +104,10 @@ function everyOperation(panel: ReturnType<typeof createAdminPanel>, f: Fixture) 
     createGroup: () => panel.createGroup({ name: "Novo" }),
     renameGroup: () => panel.renameGroup({ memberGroupId: f.group.id, name: "Outro" }),
     removeGroup: () => panel.removeGroup({ memberGroupId: f.group.id }),
+    invitePerson: () => panel.invitePerson({ email: "nova@example.test", group: "member" }),
+    resendInvitation: () => panel.resendInvitation({ invitationId: f.invitationId }),
+    cancelInvitation: () => panel.cancelInvitation({ invitationId: f.invitationId }),
+    sendVerification: () => panel.sendVerification({ userId: f.ids.ana }),
   };
 }
 
@@ -104,7 +123,8 @@ async function snapshot(f: Fixture) {
   const grants = await f.services.access.listGrants(f.ids.owner, {});
   const resources = await f.services.access.listResources(f.ids.owner);
   const groups = await f.services.access.listMemberGroups(f.ids.owner);
-  return { users, grants, resources, groups };
+  const invitations = await f.db.select().from(invitation);
+  return { users, grants, resources, groups, invitations, sent: await f.sent() };
 }
 
 test("no operation runs without a current administrator session with a second factor", async (t) => {
@@ -119,15 +139,16 @@ test("no operation runs without a current administrator session with a second fa
     { name: "older than 12 hours", sessionId: await f.signIn(f.ids.owner, { age: 13 * 3_600_000 }), reason: "expired" },
     { name: "second factor not completed", sessionId: await f.signIn(f.ids.owner, { mfa: false }), reason: "mfa_required" },
   ];
+  const target = { ...f, invitationId: (await f.invite("convite@example.test")).id };
   const before = await snapshot(f);
   for (const { name, sessionId, reason } of cases) {
-    for (const [operation, run] of Object.entries(everyOperation(f.panelFor(sessionId), f))) {
+    for (const [operation, run] of Object.entries(everyOperation(f.panelFor(sessionId), target))) {
       assert.deepEqual(await run(), { status: "denied", reason }, `${operation}, ${name}`);
     }
   }
   await f.db.delete(mfaFactor).where(eq(mfaFactor.userId, f.ids.owner));
   const withoutFactor = await f.signIn(f.ids.owner, { factor: false });
-  for (const [operation, run] of Object.entries(everyOperation(f.panelFor(withoutFactor), f))) {
+  for (const [operation, run] of Object.entries(everyOperation(f.panelFor(withoutFactor), target))) {
     assert.deepEqual(await run(), { status: "denied", reason: "mfa_setup" }, operation);
   }
   assert.deepEqual(await snapshot(f), before);
@@ -409,4 +430,119 @@ test("the overview shows the steps left, and then only what needs attention", as
     href: "/admin/history?type=client_sign_out&outcome=failure&from=2026-03-03T12%3A00%3A00.000Z",
   });
   assert.equal((await overview(f.ids.admin)).withoutAccess, 2);
+});
+
+const owner = async (f: Fixture) => f.panelFor(await f.signIn(f.ids.owner));
+const communityAdmin = async (f: Fixture) => f.panelFor(await f.signIn(f.ids.admin));
+const rows = async (f: Fixture, actorId: string, filters = {}) => (await loadInvitations(f.services, actorId, filters)).rows;
+
+test("a person is invited by email, with what cannot be used shown next to the field", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  const invited = await panel.invitePerson({ email: "Joana@Example.test ", group: "member" });
+  assert.deepEqual(invited, { status: "ok", data: { delivery: "sent" } });
+  assert.equal(await f.sent(), 1);
+  const [row] = await rows(f, f.ids.owner);
+  assert.deepEqual([row.email, row.group, row.status, row.delivery], ["joana@example.test", "member", "pending", "sent"]);
+
+  for (const [email, message] of [
+    ["joana@example.test", "Já há um convite pendente para este e-mail. Reenvie ou cancele o convite na lista."],
+    ["ana@example.test", "Já existe uma conta com este e-mail."],
+    ["sem-arroba", "Informe um e-mail válido."],
+  ]) {
+    assert.deepEqual(await panel.invitePerson({ email, group: "member" }), { status: "invalid", errors: { email: message } }, email);
+  }
+  assert.equal(await f.sent(), 1);
+});
+
+test("a community_admin cannot invite an owner, nor see or touch an owner's invitation", async (t) => {
+  const f = await fixture(t);
+  const panel = await communityAdmin(f);
+  const hidden = await f.invite("socia@example.test", "owner");
+  assert.deepEqual(await panel.invitePerson({ email: "outra@example.test", group: "owner" }),
+    { status: "failed", message: "Seu papel administrativo não permite esta ação. Nada foi salvo." });
+  assert.deepEqual(await rows(f, f.ids.admin), []);
+  assert.equal((await loadOverview(f.services, f.ids.admin)).pendingInvitations, null);
+  assert.equal((await loadOverview(f.services, f.ids.owner)).pendingInvitations?.count, 1);
+  const gone = { status: "conflict", message: "Este convite não existe mais. Recarregue a página." };
+  assert.deepEqual(await panel.resendInvitation({ invitationId: hidden.id }), gone);
+  assert.deepEqual(await panel.cancelInvitation({ invitationId: hidden.id }), gone);
+  assert.equal((await rows(f, f.ids.owner))[0].status, "pending");
+});
+
+test("a failed delivery keeps the invitation, which can be sent again or canceled", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  await f.failSends();
+  assert.deepEqual(await panel.invitePerson({ email: "joana@example.test", group: "member" }),
+    { status: "ok", data: { delivery: "failed" } });
+  const [{ id: invitationId }] = await rows(f, f.ids.owner);
+  assert.deepEqual(await panel.resendInvitation({ invitationId }), { status: "ok", data: { delivery: "failed" } });
+  await rm(f.outboxDir);
+  assert.deepEqual(await panel.resendInvitation({ invitationId }), { status: "ok", data: { delivery: "sent" } });
+
+  assert.deepEqual(await panel.cancelInvitation({ invitationId }), { status: "ok", data: null });
+  assert.deepEqual(await panel.cancelInvitation({ invitationId }), { status: "ok", data: null });
+  assert.equal((await rows(f, f.ids.owner))[0].status, "canceled");
+  assert.deepEqual(await panel.resendInvitation({ invitationId }),
+    { status: "conflict", message: "Este convite já foi aceito ou cancelado. Recarregue a página." });
+});
+
+test("resending says why it cannot: the email has an account, or another invitation is pending", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  const expired = await f.invite("joana@example.test");
+  await f.db.update(invitation).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invitation.id, expired.id));
+  await f.invite("joana@example.test");
+  assert.deepEqual(await panel.resendInvitation({ invitationId: expired.id }), {
+    status: "conflict", message: "Já há outro convite pendente para este e-mail. Use o outro convite ou cancele-o antes.",
+  });
+  await f.services.identity.create(f.ids.owner, { name: "Joana", email: "joana@example.test", group: "member", password });
+  assert.deepEqual(await panel.resendInvitation({ invitationId: expired.id }),
+    { status: "conflict", message: "Já existe uma conta com este e-mail. Cancele o convite." });
+});
+
+test("the hourly limit of invitation emails says how long to wait", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  const { id: invitationId } = await f.invite("joana@example.test");
+  const ago = new Date(Date.now() - 48 * 60_000);
+  await f.db.insert(accountAttempt).values(Array.from({ length: 100 }, () =>
+    ({ id: randomUUID(), kind: "invitation_email" as const, subject: "installation", occurredAt: ago })));
+  const limited = {
+    status: "failed",
+    message: "O limite de 100 e-mails de convite por hora foi atingido. Nada foi enviado. Tente novamente em cerca de 12 minutos.",
+  };
+  assert.deepEqual(await panel.invitePerson({ email: "outra@example.test", group: "member" }), limited);
+  assert.deepEqual(await panel.resendInvitation({ invitationId }), limited);
+});
+
+test("the invitation list filters by status and pages from the start when its cursor is unusable", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  for (let n = 0; n < 51; n++) await f.invite(`pessoa${n}@example.test`);
+  const first = await loadInvitations(f.services, f.ids.owner, {});
+  assert.equal(first.rows.length, 50);
+  assert.equal((await rows(f, f.ids.owner, { cursor: first.nextCursor! })).length, 1);
+  assert.equal((await rows(f, f.ids.owner, { cursor: "broken" })).length, 50);
+  await panel.cancelInvitation({ invitationId: first.rows[0].id });
+  assert.deepEqual((await rows(f, f.ids.owner, { status: "canceled" })).map((row) => row.id), [first.rows[0].id]);
+  assert.equal((await rows(f, f.ids.owner, { status: "expired" })).length, 0);
+  const pending = (await loadOverview(f.services, f.ids.owner)).pendingInvitations;
+  assert.deepEqual(pending, { count: 50, more: false, href: "/admin/members/invitations?status=pending" });
+});
+
+test("a member's detail says whether the email is verified and sends the verification link", async (t) => {
+  const f = await fixture(t);
+  const panel = await owner(f);
+  const verified = async () => (await loadMember(f.services, f.ids.owner, f.ids.ana))!.person.emailVerified;
+  assert.equal(await verified(), false);
+  assert.deepEqual(await panel.sendVerification({ userId: f.ids.ana }), { status: "ok", data: { delivery: "sent" } });
+  assert.equal(await f.sent(), 1);
+  await f.db.update(user).set({ emailVerified: true }).where(eq(user.id, f.ids.ana));
+  assert.equal(await verified(), true);
+  assert.deepEqual(await panel.sendVerification({ userId: f.ids.ana }),
+    { status: "conflict", message: "Este e-mail já foi confirmado. Recarregue a página." });
+  assert.deepEqual(await (await communityAdmin(f)).sendVerification({ userId: f.ids.owner }),
+    { status: "conflict", message: "Esta conta não existe mais. Recarregue a página." });
 });

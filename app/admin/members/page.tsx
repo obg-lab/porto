@@ -8,6 +8,7 @@ import { AccessDenied } from "../_components/access-denied";
 import { PlusIcon } from "../_components/icons";
 import { OnceNotice } from "../_components/once-notice";
 import { requireAdmin, services } from "../_server";
+import { MemberTabs } from "./tabs";
 
 export const metadata: Metadata = { title: "Membros" };
 
@@ -126,6 +127,7 @@ export default async function MembersPage({ searchParams }: {
         </div>
         <Link className="button primary" href="/admin/members/new"><PlusIcon /> Adicionar pessoa</Link>
       </div>
+      <MemberTabs current="accounts" />
       {params.removed ? <OnceNotice param="removed">Conta excluída.</OnceNotice> : null}
       <Suspense fallback={<div className="skeleton" role="status"><span className="sr-only">Carregando contas…</span></div>}>
         <Members admin={admin} filters={filters} />

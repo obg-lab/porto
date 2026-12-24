@@ -289,7 +289,8 @@ test("a recovery code works once", async () => {
   await fieldError(second, "Código de recuperação incorreto ou já usado.").waitFor();
   await second.getByRole("button", { name: "Usar o código do aplicativo autenticador" }).click();
   await second.getByLabel("Código de 6 números").waitFor();
-  assert.equal(await second.getByText("incorreto ou já usado").count(), 0);
+  // The field's own error: ui-sdk also keeps the last one in a hidden region for screen readers.
+  assert.equal(await fieldError(second, "incorreto ou já usado").count(), 0);
 });
 
 test("too many wrong codes ask for the password again, then block for a while", async () => {

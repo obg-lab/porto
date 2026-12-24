@@ -16,5 +16,6 @@ export const AccessIcon = icon("M3 4h14v12H3zM3 8.5h14M8.5 8.5V16");
 export const CheckIcon = icon("M4 10.5 8 14.5 16 5.5");
 export const MinusIcon = icon("M5 10h10");
 export const PlusIcon = icon("M10 4v12M4 10h12");
+export const CloseIcon = icon("M5 5l10 10M15 5 5 15");
 export const BackIcon = icon("M16 10H4M9 5l-5 5 5 5");
 export const MenuIcon = icon("M3 5h14M3 10h14M3 15h14");

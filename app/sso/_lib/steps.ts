@@ -27,8 +27,9 @@ export type ChangeState =
   | { status: "error"; field?: "password" | "proof"; message: string }
   | { status: "scan"; qr: string; secret: string }
   | { status: "codes"; recoveryCodes: string[] }
+  | { status: "removed" }
   | Denied;
-export type Intent = "replace" | "codes";
+export type Intent = "replace" | "codes" | "remove";
 
 const text = (form: FormData, name: string) => {
   const value = form.get(name);
@@ -80,7 +81,7 @@ export async function confirmStep(mfa: Pick<Mfa, "confirmSetup">, headers: Heade
 }
 
 export async function changeStep(
-  mfa: Pick<Mfa, "beginReplace" | "createRecoveryCodes">, headers: Headers, intent: Intent, form: FormData,
+  mfa: Pick<Mfa, "beginReplace" | "createRecoveryCodes" | "remove">, headers: Headers, intent: Intent, form: FormData,
 ): Promise<ChangeState> {
   const password = form.get("password");
   if (typeof password !== "string" || !password || password.length > 128) {
@@ -88,16 +89,25 @@ export async function changeStep(
   }
   const read = readProof(form);
   if ("message" in read) return { status: "error", field: "proof", message: read.message };
-  const result = intent === "replace"
-    ? await mfa.beginReplace(headers, { password, ...read.proof })
-    : await mfa.createRecoveryCodes(headers, { password, ...read.proof });
-  if (result.status === "ok") {
-    return "uri" in result
-      ? { status: "scan", qr: qrSvg(result.uri), secret: result.secret }
-      : { status: "codes", recoveryCodes: result.recoveryCodes };
+  const proof = { password, ...read.proof };
+  if (intent === "remove") {
+    const removal = await mfa.remove(headers, proof);
+    return removal.status === "ok" ? { status: "removed" } : refused(removal, read.proof);
+  }
+  const result = await (intent === "replace" ? mfa.beginReplace(headers, proof) : mfa.createRecoveryCodes(headers, proof));
+  if (result.status !== "ok") return refused(result, read.proof);
+  return "uri" in result
+    ? { status: "scan", qr: qrSvg(result.uri), secret: result.secret }
+    : { status: "codes", recoveryCodes: result.recoveryCodes };
+}
+
+/** Why a change to the second factor did not happen. */
+function refused(result: Exclude<Awaited<ReturnType<Mfa["remove"]>>, { status: "ok" }>, proof: Proof): ChangeState {
+  if (result.status === "required_for_role") {
+    return { status: "error", message: "Contas de administração não podem remover o segundo fator." };
   }
   if (result.status === "invalid_password") return { status: "error", field: "password", message: "Senha incorreta." };
-  if (result.status === "invalid_code") return { status: "error", field: "proof", message: wrongProof(read.proof) };
+  if (result.status === "invalid_code") return { status: "error", field: "proof", message: wrongProof(proof) };
   if (result.status === "locked") return { status: "error", message: lockedMessage(result.retryAfterSeconds) };
   if (result.status === "not_enabled") {
     return { status: "error", message: "O segundo fator não está ativo nesta conta. Recarregue a página." };

@@ -3,12 +3,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { roleNames } from "@/src/admin/members";
 import { loadMember } from "@/src/admin/panel";
+import { emailConfig } from "@/src/email/config";
 import { AccessDenied } from "../../_components/access-denied";
 import { BackIcon } from "../../_components/icons";
 import { LocalTime } from "../../_components/local-time";
 import { OnceNotice } from "../../_components/once-notice";
 import { requireAdmin, services } from "../../_server";
-import { Access, Account, Groups } from "./sections";
+import { Access, Account, EmailVerification, Groups } from "./sections";
 
 export const metadata: Metadata = { title: "Membro" };
 
@@ -26,6 +27,7 @@ async function Member({ admin, userId, added }: { admin: Admin; userId: string; 
     );
   }
   const { person } = member;
+  const email = emailConfig();
   const self = person.id === admin.actorId;
   const roles = (["member", "community_admin", "owner"] as const)
     .filter((role) => role !== "owner" || admin.group === "owner")
@@ -38,8 +40,10 @@ async function Member({ admin, userId, added }: { admin: Admin; userId: string; 
       {added ? <OnceNotice param="added">Pessoa adicionada. Envie a senha temporária por um canal seguro.</OnceNotice> : null}
       <dl className="card facts">
         <div><dt>Papel administrativo</dt><dd>{roleNames[person.group]}</dd></div>
+        <div><dt>E-mail</dt><dd>{person.emailVerified ? "Confirmado" : "Não confirmado"}</dd></div>
         <div><dt>Segundo fator</dt><dd>{person.mfaEnabled ? "Ativado" : "Não ativado"}</dd></div>
       </dl>
+      {person.emailVerified ? null : <EmailVerification person={person} missing={email.provider ? null : email.variable} />}
       <Groups person={person} groups={member.groups} otherGroups={member.otherGroups} />
       <Access person={person} access={member.access} />
       <section className="card" aria-labelledby="events-title">
@@ -50,7 +54,7 @@ async function Member({ admin, userId, added }: { admin: Admin; userId: string; 
           </ol>
         ) : <p className="muted">Entradas e mudanças de acesso desta conta aparecem aqui.</p>}
       </section>
-      <Account person={person} roles={roles}
+      <Account person={person} roles={roles} notifies={person.emailVerified && Boolean(email.provider)}
         canReset={!self && (admin.group === "owner" || person.group === "member")}
         canEdit={!(self && person.group === "owner")} canDelete={!self && (admin.group === "owner" || person.group !== "owner")} />
     </>

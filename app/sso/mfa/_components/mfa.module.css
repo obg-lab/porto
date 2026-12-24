@@ -67,3 +67,22 @@
 
 .card { display: grid; gap: .75rem; padding: 1.25rem; background: white; border: 1px solid #dde5df; border-radius: .875rem; max-width: 34rem; grid-template-columns: minmax(0, 1fr); font-size: .875rem; }
 .card h2 { font-size: 1.125rem; }
+
+/* Member account forms (Spec 005). */
+.hint { color: #48615e; font-weight: 400; font-size: .8125rem; }
+.field input[readonly] { background: #f6f5ef; border-color: #c6d2cc; color: #48615e; }
+.summary, .notice { padding: .875rem 1rem; border-radius: .625rem; border: 1px solid; overflow-wrap: anywhere; }
+.summary { background: #f9e7e3; border-color: #e3b8b1; color: #8a2526; }
+.summary ul { list-style: none; display: grid; gap: .25rem; }
+.summary a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.notice { background: #faeed4; border-color: #e4cf9d; color: #764603; }
+.summary:focus-visible, .notice:focus-visible, .textLink:focus-visible { outline: 2px solid #1866b3; outline-offset: 2px; }
+.outcome { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; margin-top: 1rem; font-size: .875rem; line-height: 1.5; color: #172f31; overflow-wrap: anywhere; }
+.success h2 { font-size: 1rem; font-weight: 700; }
+/* It takes the focus so that it is read; it is not a control. */
+.success h2:focus { outline: none; }
+.textLink { justify-self: start; display: inline-flex; align-items: center; min-height: 2.75rem; color: #123d43; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; font-size: .875rem; }
+.danger { background: white; color: #942f26; border-color: #942f26; }
+.danger:hover:not(:disabled) { background: #f9e7e3; }
+.intro { margin-top: .75rem; color: #48615e; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.intro + .form { margin-top: 1.25rem; }

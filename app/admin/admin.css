@@ -131,6 +131,21 @@
 .admin .status { display: inline-flex; align-items: center; gap: .35rem; padding: .25rem .625rem; border-radius: 999px; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .admin .status.granted { background: var(--mint); color: var(--ok-ink); }
 .admin .status.blocked { background: var(--amber); color: var(--amber-ink); }
+.admin .status.neutral { background: var(--ivory); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Sections of Membros */
+.admin .tabs ul { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); }
+.admin .tabs a { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .5rem .875rem; border-radius: .5rem .5rem 0 0; color: var(--muted); font-weight: 600; text-decoration: none; }
+.admin .tabs a:hover { background: var(--mint); }
+.admin .tabs a[aria-current="page"] { background: var(--petroleum); color: #fff; }
+
+/* Invitations */
+.admin .feedback { display: grid; gap: .75rem; }
+.admin .feedback:not(:has(*)) { display: none; }
+.admin table.rows.invitations thead th:first-child { width: 30%; }
+.admin table.invitations .failed { color: var(--danger); }
+.admin table.invitations .row-actions > * { margin: .125rem .5rem .125rem 0; }
+.admin table.invitations td time { font-variant-numeric: tabular-nums; }
 
 /* Member detail */
 .admin .facts { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
@@ -202,6 +217,11 @@
   .admin .shell { background: linear-gradient(to right, var(--petroleum-dark) 15rem, transparent 15rem); }
 }
 
+@media (min-width: 1280px) {
+  /* Both invitation actions fit on one line. */
+  .admin table.rows.invitations thead th:last-child { width: 15rem; }
+}
+
 @media (max-width: 1023.98px) {
   .admin .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .admin .sidebar { position: static; height: auto; padding: .75rem 1rem; }
@@ -245,4 +265,10 @@
   .admin table.rows.people td { display: inline-block; margin-right: .875rem; font-size: .8125rem; }
   .admin table.rows.people td::before { display: inline; content: attr(data-label) ": "; margin: 0; }
   .admin table.rows.people td[data-empty] { display: none; }
+  .admin table.rows.invitations tr { padding: .75rem 1rem; }
+  .admin table.rows.invitations th, .admin table.rows.invitations td { padding: 0; }
+  .admin table.rows.invitations td[data-empty] { display: none; }
+  .admin table.rows.invitations td:not([data-label])::before { display: none; }
+  .admin table.rows.invitations .row-actions { margin-top: .5rem; }
+  .admin table.rows.invitations .row-actions > * { min-height: 2.75rem; }
 }

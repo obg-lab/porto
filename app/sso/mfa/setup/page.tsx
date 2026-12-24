@@ -5,6 +5,7 @@ import { returnPath } from "@/src/identity/return-path";
 import { getRuntime } from "@/src/identity/runtime";
 import { SsoShell } from "../../_components/shell";
 import { qrSvg } from "../../_lib/qr";
+import styles from "../_components/mfa.module.css";
 import { Setup } from "./setup";
 
 export const metadata: Metadata = {
@@ -22,16 +23,18 @@ export default async function SetupPage({ searchParams }: {
   const { mfa } = await getRuntime();
   const status = await mfa.status(incoming);
   if (status.status !== "ok") redirect(signIn);
-  // Members set it up in "Minha conta" (Spec 005), where they can also remove it.
-  if (status.enabled || status.group === "member") redirect(returnTo);
+  // Required of administrators; members choose it in "Minha conta" (Spec 005), which leads here.
+  const member = status.group === "member";
+  if (status.enabled || (member && !returnTo.startsWith("/account"))) redirect(returnTo);
   const setup = await mfa.beginSetup(incoming);
   if (setup.status === "already_enabled") redirect(returnTo);
   if (setup.status !== "ok") redirect(signIn);
   return (
     <SsoShell>
       <h1>Configure o segundo fator</h1>
-      <p>Para administrar a comunidade, além da senha você vai precisar de um código do seu celular.</p>
+      <p>{member ? "Para entrar" : "Para administrar a comunidade"}, além da senha você vai precisar de um código do seu celular.</p>
       <Setup qr={qrSvg(setup.uri)} secret={setup.secret} returnTo={returnTo} />
+      {member ? <p><a className={styles.textLink} href={returnTo}>Voltar para Minha conta</a></p> : null}
     </SsoShell>
   );
 }
