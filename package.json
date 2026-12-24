@@ -12,6 +12,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:functional": "tsx tests/functional/run.ts",
     "test:e2e": "tsx tests/e2e/run.ts",
+    "verify": "tsx tests/verify/cli.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/database.ts migrate",
     "db:seed": "tsx scripts/database.ts seed",

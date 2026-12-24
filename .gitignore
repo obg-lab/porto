@@ -45,5 +45,8 @@ next-env.d.ts
 # opennextjs
 .open-next
 
+# runs of pnpm verify, with their evidence
+/.verify/
+
 # continuous integration checkouts
 /.ci/
