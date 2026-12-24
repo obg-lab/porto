@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT, type JWTPayload } from "jose";
-import { createRelyingParty, verifyLogoutToken } from "../scripts/test-backchannel-logout.mjs";
+import { createRelyingParty, verifyIdToken, verifyLogoutToken } from "../scripts/reference-relying-party.mjs";
 
 const issuer = "https://porto.example.test";
 const clientId = "forum-client";
@@ -125,4 +125,67 @@ test("the receiver answers 400 to an invalid request and keeps the session", asy
   }
   assert.equal((await party.backchannel(new Request("https://forum.example.test/backchannel-logout"))).status, 405);
   assert.equal(party.isActive(session), true);
+});
+
+const hour = 60 * 60 * 1000;
+
+function signedIn(entitlements: unknown, checkedAt = 0) {
+  const party = createRelyingParty({ issuer, clientId, keys, currentDate });
+  const id = party.startSession({ sub: "ana", sid: "session-1", entitlements, accessToken: "access", checkedAt });
+  return { party, id };
+}
+const never = () => Promise.reject(new Error("UserInfo must not be read for a fresh claim."));
+
+test("protected content needs the exact entitlement key in a well-formed claim", async () => {
+  const decide = (claim: unknown) => {
+    const { party, id } = signedIn(claim);
+    return party.access(id, { entitlement: "forum", now: () => 1, readUserInfo: never });
+  };
+  assert.equal(await decide(["course", "forum"]), "allowed");
+  for (const claim of [undefined, null, [], "forum", ["Forum"], ["forum-private"], ["forum", 1], { forum: true }]) {
+    assert.equal(await decide(claim), "denied", JSON.stringify(claim));
+  }
+});
+
+test("a claim at the freshness limit is read again from UserInfo", async () => {
+  const { party, id } = signedIn(["forum"]);
+  let reads = 0;
+  const options = (now: number, entitlements: string[]) => ({
+    entitlement: "forum", freshnessMs: 1000, now: () => now,
+    readUserInfo: async (accessToken: string) => (reads += 1, assert.equal(accessToken, "access"), { sub: "ana", entitlements }),
+  });
+  assert.equal(await party.access(id, options(999, [])), "allowed");
+  assert.equal(reads, 0);
+  assert.equal(await party.access(id, options(1000, ["forum"])), "allowed");
+  assert.equal(await party.access(id, options(1999, [])), "allowed", "the new reading restarts the limit");
+  assert.equal(await party.access(id, options(2000, [])), "denied");
+  assert.equal(reads, 2);
+  assert.deepEqual(party.entitlements(id), []);
+});
+
+test("the freshness limit cannot exceed 60 minutes", async () => {
+  const { party, id } = signedIn(["forum"]);
+  const readUserInfo = async () => ({ sub: "ana", entitlements: [] });
+  assert.equal(await party.access(id, { entitlement: "forum", freshnessMs: 2 * hour, now: () => hour, readUserInfo }), "denied");
+});
+
+test("a stale claim that cannot be read again for the same subject ends the session", async () => {
+  for (const readUserInfo of [
+    () => Promise.reject(new Error("expired")), async () => ({ sub: "bruno", entitlements: ["forum"] }),
+  ]) {
+    const { party, id } = signedIn(["forum"]);
+    assert.equal(await party.access(id, { entitlement: "forum", now: () => hour, readUserInfo }), "signed_out");
+    assert.equal(party.isActive(id), false);
+    assert.equal(await party.access(id, { entitlement: "forum", now: () => 0, readUserInfo: never }), "signed_out");
+  }
+});
+
+test("the ID token is validated before its claims are used", async () => {
+  const idToken = (changes: Record<string, unknown> = {}, key = pair.privateKey) => sign({ nonce: "n", ...changes }, undefined, key);
+  const check = async (token: Promise<string>) => verifyIdToken(await token, { keys, issuer, clientId, nonce: "n", currentDate });
+  assert.equal((await check(idToken())).sid, "session-1");
+  for (const token of [
+    idToken({ nonce: "other" }), idToken({ aud: "course-client" }), idToken({ iss: "https://attacker.example.test" }),
+    idToken({ exp: now - 60 }), idToken({ sid: undefined }), idToken({ sub: undefined }), idToken({}, stranger.privateKey),
+  ]) await assert.rejects(check(token));
 });

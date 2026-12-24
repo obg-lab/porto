@@ -12,6 +12,7 @@ import * as federationSchema from "./federation-schema";
 import { constantTimeEqual, hashPassword, verifyPassword } from "./password";
 import type { AuthConfig } from "./service";
 import { mcpScope, type McpOAuth } from "./mcp-oauth";
+import { storeSigningKey } from "./signing-key";
 
 export const entitlementsScope = "entitlements";
 export const scopes = ["openid", "profile", "email", entitlementsScope] as const;
@@ -40,7 +41,10 @@ export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAu
     session: { disableSessionRefresh: true },
     disabledPaths: ["/token"],
     plugins: [
-      jwt({ jwks: { jwksPath: "/jwks", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true }),
+      jwt({
+        jwks: { jwksPath: "/jwks", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true,
+        adapter: { createJwk: (key) => storeSigningKey(db, key) },
+      }),
       oauthProvider({
         loginPage: "/sso/sign-in",
         consentPage: "/sso/consent",

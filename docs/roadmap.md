@@ -20,7 +20,7 @@ A spec, or a part of one, is done only when its tests pass and its status says w
 
 | Order | Spec | Delivers | Depends on |
 | --- | --- | --- | --- |
-| 1 | [004 — Member access](specs/004-member-access.md) | Resources, member groups, grants, and the entitlements sent to applications | [ADR 001](adr/001-access-model.md) |
+| 1 (done on localhost) | [004 — Member access](specs/004-member-access.md) | Resources, member groups, grants, and the entitlements sent to applications | [ADR 001](adr/001-access-model.md) |
 | 2 | [006 — OIDC client management](specs/006-oidc-client-management.md) | Edit, disable, and delete applications; replace secrets; link resources | 004 |
 | 3 | [007 — Authentication and security history](specs/007-authentication-history.md) | A readable history of sign-ins and changes | 004 for the new event fields |
 | 4 | [009 — Multi-factor authentication](specs/009-multi-factor-authentication.md) | A second factor, required for administrators | Direct sign-in from 008, delivered with it |

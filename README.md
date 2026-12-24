@@ -90,7 +90,7 @@ Every user endpoint requires a Bearer JWT. The API does not store sessions or is
 
 See the [OpenAPI 3.1 reference](docs/openapi.json) for request and response schemas, authentication, and error examples, and [Spec 001](docs/specs/001-admin-api.md) for authorization rules and acceptance criteria. Update the OpenAPI document in the same change as any API contract change.
 
-Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
+Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. `pnpm test:functional` sends HTTP requests to a disposable Porto and needs `openssl`. `pnpm test:e2e` also needs Chromium (`pnpm exec playwright install chromium`), the Azion CLI, and a checkout of [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) with its dependencies installed, at `../fastmcp-oauth` or in `PORTO_MCP_POC_DIR`. Neither reads your `.env`. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
 
 ### API logging
 

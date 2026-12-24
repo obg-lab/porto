@@ -1,6 +1,6 @@
 # Spec 004 — Member access
 
-**Status:** Approved on 2026-12-23. The API, claims, MCP check, and logout after access loss are implemented and pass integration tests and functional tests over HTTP on localhost. The browser end-to-end tests are pending, so the spec is not yet accepted. Nothing is deployed.
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-23: integration tests, functional tests over HTTP (`pnpm test:functional`), and end-to-end tests in Chromium (`pnpm test:e2e`) cover every acceptance criterion. The end-to-end run uses a reference OIDC client and the FastMCP POC on `azion dev`. Not deployed or verified on Azion or with the remote database.
 
 An administrator decides which resources a member can use, sees why the member has that access, and can take it away. Connected applications receive the result. Terms and the split of responsibilities come from [ADR 001](../adr/001-access-model.md).
 

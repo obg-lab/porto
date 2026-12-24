@@ -1,5 +1,4 @@
-// Standalone OIDC relying party with a back-channel logout receiver, plus a local end-to-end run against a
-// separate Porto process. Running this file copies the checkout (without .env) to a temporary directory,
+// Local end-to-end run of back-channel logout with the reference relying party against a separate Porto process. Running this file copies the checkout (without .env) to a temporary directory,
 // starts Porto there on a disposable libSQL file, and deletes everything when done. Requires openssl.
 //
 //   node scripts/test-backchannel-logout.mjs                  Porto on `next dev`
@@ -9,87 +8,21 @@
 // Nothing here prints passwords, secrets, cookies, codes or tokens.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
-import { createServer, request as httpsRequest } from "node:https";
+import { request as httpsRequest } from "node:https";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { createClient } from "@libsql/client";
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify } from "jose";
+import { createRemoteJWKSet, decodeProtectedHeader } from "jose";
+import { createRelyingParty, relyingPartyServer, verifyLogoutToken } from "./reference-relying-party.mjs";
 
-const logoutEvent = "http://schemas.openid.net/event/backchannel-logout";
-const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-const isText = (value) => typeof value === "string" && value.length > 0;
-
-/**
- * Validates a logout token as OpenID Connect Back-Channel Logout 1.0, section 2.6, requires.
- * `seen` maps accepted `jti` values to their expiry and is only written when every check passes.
- */
-export async function verifyLogoutToken(token, { keys, issuer, clientId, seen, currentDate = new Date() }) {
-  const { payload, protectedHeader } = await jwtVerify(token, keys, {
-    algorithms: ["RS256"], issuer, audience: clientId, requiredClaims: ["iat", "exp", "jti"],
-    maxTokenAge: 300, clockTolerance: 30, currentDate,
-  });
-  const { typ } = protectedHeader;
-  // Explicit typing is only recommended, so a generic or absent typ is valid; another token kind is not.
-  if (typ !== undefined && !["logout+jwt", "jwt"].includes(String(typ).toLowerCase().replace(/^application\//, ""))) {
-    throw new Error("Unexpected typ.");
-  }
-  if (!isObject(payload.events) || !isObject(payload.events[logoutEvent])) throw new Error("Missing logout event.");
-  for (const claim of ["sub", "sid"]) {
-    if (payload[claim] !== undefined && !isText(payload[claim])) throw new Error(`Invalid ${claim}.`);
-  }
-  if (!payload.sub && !payload.sid) throw new Error("Missing sub and sid.");
-  if ("nonce" in payload) throw new Error("A logout token must not contain a nonce.");
-  if (!isText(payload.jti)) throw new Error("Invalid jti.");
-  const now = currentDate.getTime() / 1000;
-  for (const [jti, expiry] of seen) if (expiry + 30 < now) seen.delete(jti);
-  if (seen.has(payload.jti)) throw new Error("Token replay.");
-  seen.set(payload.jti, payload.exp);
-  return payload;
-}
-
-const noStore = { "Cache-Control": "no-store" };
-const invalidRequest = () => Response.json({ error: "invalid_request" }, { status: 400, headers: noStore });
-
-/** Local sessions keyed by the ID token's `sid`, and the back-channel endpoint that ends them. */
-export function createRelyingParty({ issuer, clientId, keys, currentDate }) {
-  const sessions = new Map();
-  const seen = new Map();
-  return {
-    startSession({ sub, sid }) {
-      const id = randomUUID();
-      sessions.set(id, { sub, sid });
-      return id;
-    },
-    isActive: (id) => sessions.has(id),
-    async backchannel(request) {
-      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", ...noStore } });
-      if (!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) return invalidRequest();
-      const body = await request.text();
-      const tokens = body.length > 16_384 ? [] : new URLSearchParams(body).getAll("logout_token");
-      if (tokens.length !== 1) return invalidRequest();
-      let claims;
-      try {
-        claims = await verifyLogoutToken(tokens[0], { keys, issuer, clientId, seen, currentDate });
-      } catch {
-        return invalidRequest();
-      }
-      for (const [id, session] of sessions) {
-        const matches = claims.sid
-          ? session.sid === claims.sid && (!claims.sub || session.sub === claims.sub)
-          : session.sub === claims.sub;
-        if (matches) sessions.delete(id);
-      }
-      return new Response(null, { status: 204, headers: noStore });
-    },
-  };
-}
+export { createRelyingParty, verifyLogoutToken };
 
 // Everything below is the end-to-end run.
 
@@ -123,91 +56,6 @@ function visit(url, ca, cookie) {
       }));
     }).on("error", fail).end();
   });
-}
-
-/** Serves one confidential OIDC client per application under /<name>/ on an HTTPS origin. */
-async function relyingPartyServer(tls) {
-  const apps = new Map();
-  const server = createServer({ key: tls.key, cert: tls.cert }, async (incoming, outgoing) => {
-    try {
-      const url = new URL(incoming.url, origin);
-      const [, name, route] = url.pathname.split("/");
-      const app = apps.get(name);
-      if (!app) return outgoing.writeHead(404).end();
-      if (route === "backchannel-logout") {
-        const chunks = [];
-        for await (const chunk of incoming) chunks.push(chunk);
-        const body = Buffer.concat(chunks);
-        app.deliveries.push(body);
-        if (app.behavior === "timeout") return; // Never answers; the caller has to give up.
-        if (app.behavior === "error") return outgoing.writeHead(500).end();
-        const response = await app.party.backchannel(new Request(url, { method: incoming.method, headers: incoming.headers, body }));
-        app.answers.push(response.status);
-        return outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
-      }
-      if (route === "login") {
-        const state = random();
-        const flow = { nonce: random(), verifier: random() };
-        app.flows.set(state, flow);
-        const authorize = new URL(app.metadata.authorization_endpoint);
-        authorize.search = new URLSearchParams({
-          client_id: app.clientId, redirect_uri: app.redirectUri, response_type: "code", scope: "openid", state,
-          nonce: flow.nonce, code_challenge: createHash("sha256").update(flow.verifier).digest("base64url"),
-          code_challenge_method: "S256",
-        }).toString();
-        return outgoing.writeHead(302, { Location: authorize.href }).end();
-      }
-      if (route === "callback") {
-        const state = url.searchParams.get("state");
-        const flow = app.flows.get(state);
-        app.flows.delete(state);
-        const code = url.searchParams.get("code");
-        if (!flow || !code || url.searchParams.get("iss") !== app.issuer) return outgoing.writeHead(400).end();
-        const exchange = await fetch(app.metadata.token_endpoint, {
-          method: "POST",
-          headers: { authorization: `Basic ${Buffer.from(`${app.clientId}:${app.clientSecret}`).toString("base64")}` },
-          body: new URLSearchParams({
-            grant_type: "authorization_code", code, code_verifier: flow.verifier, redirect_uri: app.redirectUri,
-          }),
-          redirect: "error", signal: AbortSignal.timeout(60_000),
-        });
-        if (!exchange.ok) return outgoing.writeHead(502).end();
-        const { payload } = await jwtVerify((await exchange.json()).id_token, app.keys, {
-          algorithms: ["RS256"], issuer: app.issuer, audience: app.clientId, requiredClaims: ["sub", "sid", "exp", "iat"],
-        });
-        if (payload.nonce !== flow.nonce) return outgoing.writeHead(400).end();
-        const id = app.party.startSession(payload);
-        app.sids.set(id, payload.sid);
-        return outgoing.writeHead(204, { "Set-Cookie": `${name}=${id}; Path=/${name}; Secure; HttpOnly; SameSite=Lax` }).end();
-      }
-      if (route === "session") {
-        const id = incoming.headers.cookie?.split("=")[1];
-        return outgoing.writeHead(app.party.isActive(id) ? 204 : 401).end();
-      }
-      outgoing.writeHead(404).end();
-    } catch {
-      outgoing.writeHead(500).end();
-    }
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const origin = `https://127.0.0.1:${server.address().port}`;
-  return {
-    ca: tls.cert,
-    add(name, behavior = "ok") {
-      const app = {
-        name, behavior, origin, ca: tls.cert, redirectUri: `${origin}/${name}/callback`,
-        logoutUri: `${origin}/${name}/backchannel-logout`,
-        flows: new Map(), sids: new Map(), deliveries: [], answers: [],
-      };
-      apps.set(name, app);
-      return app;
-    },
-    close() {
-      server.closeAllConnections();
-      server.close();
-    },
-  };
 }
 
 const unescapeHtml = (value) => value.replaceAll("&quot;", "\"").replaceAll("&#x27;", "'")
@@ -285,7 +133,7 @@ function browser(issuer, credentials) {
       }
       assert.ok(location?.startsWith(app.redirectUri), `no callback for ${app.name} (HTTP ${response.status})`);
       const callback = await visit(location, app.ca);
-      assert.equal(callback.status, 204, `${app.name} callback failed`);
+      assert.equal(callback.status, 303, `${app.name} callback failed`);
       const id = callback.cookie.split("=")[1];
       return { app, cookie: callback.cookie, sid: app.sids.get(id), prompted };
     },

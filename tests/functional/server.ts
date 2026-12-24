@@ -59,7 +59,7 @@ async function stopProcess(child: ChildProcess) {
   clearTimeout(timer);
 }
 
-export async function startPorto() {
+export async function startPorto(options: { mcpResource?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "porto-functional-"));
   let child: ChildProcess | undefined;
   const interrupted = () => {
@@ -86,7 +86,8 @@ export async function startPorto() {
     const logoutPort = await freePort();
     const origin = `http://127.0.0.1:${port}`;
     const databaseUrl = `file:${join(dir, "porto.db")}`;
-    const resource = "http://127.0.0.1:9/mcp"; // An identifier only: nothing connects to it.
+    // By default only an identifier: nothing connects to it.
+    const resource = options.mcpResource ?? "http://127.0.0.1:9/mcp";
     const receiver = `https://127.0.0.1:${logoutPort}`;
     const owner = { email: "owner@example.test", password: random() };
     const inherited = Object.fromEntries(Object.entries(process.env)
