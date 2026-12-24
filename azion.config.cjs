@@ -246,6 +246,7 @@ module.exports = {
       name: 'porto',
       active: true,
       infrastructure: 1,
+      domains: ['porto-preview.azion.app'],
       deployments: [
         {
           name: 'porto',

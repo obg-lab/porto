@@ -11,7 +11,7 @@ const config = require("../azion.config.cjs") as {
     rules: { name: string; active: boolean; criteria: Criterion[]; behaviors: Behavior[] }[];
   }[];
   applications: { rules: { request: { active: boolean; criteria: Criterion[][]; behaviors: Behavior[] }[] } }[];
-  workloads: { deployments: { strategy: { attributes: { application: string; firewall?: string } } }[] }[];
+  workloads: { domains?: string[]; deployments: { strategy: { attributes: { application: string; firewall?: string } } }[] }[];
 };
 
 function rateLimited(method: string, uri: string) {
@@ -82,4 +82,8 @@ test("Azion redirects HTTP to HTTPS before any other request rule", () => {
   assert.equal(first.active, true);
   assert.deepEqual(first.criteria, [[{ variable: "${uri}", conditional: "if", operator: "matches", argument: "^/" }]]);
   assert.deepEqual(first.behaviors, [{ type: "redirect_http_to_https" }]);
+});
+
+test("the preview address is declared, so a deploy keeps it", () => {
+  assert.deepEqual(config.workloads.map(({ domains }) => domains), [["porto-preview.azion.app"]]);
 });
