@@ -1,10 +1,9 @@
 // Spec 004: grants, previews, effective access, and the history of changes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createClient } from "@libsql/client";
 import {
   accessOf, addMember, api, communityAdmin, createGrant, createMemberGroup, createResource, createUser, deleteGrant,
-  expectStatus, memberToken, missingId, ownerId, ownerToken, setting,
+  expectStatus, memberToken, missingId, ownerId, ownerToken,
 } from "./support";
 
 const path = "/api/admin/grants";
@@ -208,7 +207,6 @@ test("grant and access operations require a current administrator", async () => 
   }
 });
 
-// No REST operation reads the history before Spec 007, so this reads the disposable database.
 test("access and membership changes are recorded with the actor, and repeats and previews are not", async () => {
   const actor = await communityAdmin();
   const resource = await createResource();
@@ -224,18 +222,12 @@ test("access and membership changes are recorded with the actor, and repeats and
   const grant = expectStatus(await api("POST", path, { token: actor.token, body }), 201).grant;
   expectStatus(await api("DELETE", `${path}/${grant.id}`, { token: actor.token }), 204);
 
-  const database = createClient({ url: setting("PORTO_TEST_DATABASE_URL") });
-  try {
-    const { rows } = await database.execute({
-      sql: "select type, account_id, target_type, target_id from auth_events where actor_id = ?", args: [actor.id],
-    });
-    assert.deepEqual(rows.map((row) => row.type).sort(),
-      ["access_granted", "access_revoked", "member_group_joined", "member_group_left"]);
-    for (const row of rows) {
-      assert.equal(row.account_id, user.id, `${row.type} account`);
-      assert.ok(row.target_type && row.target_id, `${row.type} target`);
-    }
-  } finally {
-    database.close();
+  const reply = await api("GET", `/api/admin/auth-events?userId=${actor.id}&category=access`, { token: await ownerToken() });
+  const events = expectStatus(reply, 200).events as { type: string; account: { id: string }; target: { id: string } | null }[];
+  assert.deepEqual(events.map((event) => event.type).sort(),
+    ["access_granted", "access_revoked", "member_group_joined", "member_group_left"]);
+  for (const event of events) {
+    assert.equal(event.account.id, user.id, `${event.type} account`);
+    assert.ok(event.target?.id, `${event.type} target`);
   }
 });

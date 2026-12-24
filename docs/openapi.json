@@ -13,7 +13,8 @@
     { "name": "OIDC clients", "description": "Connect external applications to Porto SSO." },
     { "name": "Resources", "description": "Things a member can be allowed to use." },
     { "name": "Member groups", "description": "Named sets of accounts, unrelated to administrative roles." },
-    { "name": "Grants", "description": "Give an account or a member group access to a resource." }
+    { "name": "Grants", "description": "Give an account or a member group access to a resource." },
+    { "name": "History", "description": "Read sign-ins, sign-outs, and administrative changes." }
   ],
   "paths": {
     "/api/admin/auth/login": {
@@ -47,6 +48,27 @@
       }
     },
     "/api/admin/oidc/clients": {
+      "get": {
+        "operationId": "listOidcClients",
+        "tags": ["OIDC clients"],
+        "summary": "List clients",
+        "description": "Available to owner and community_admin accounts. Ordered by name, then client ID. Unknown, repeated, or invalid query parameters return 400.",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } },
+          { "name": "cursor", "in": "query", "description": "The nextCursor of the previous page.", "schema": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of clients.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OidcClientList" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
       "post": {
         "operationId": "registerOidcClient",
         "tags": ["OIDC clients"],
@@ -91,6 +113,121 @@
               "required": ["client_id", "client_secret"],
               "properties": { "client_id": { "type": "string" }, "client_secret": { "type": "string" } }
             } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/oidc/clients/{clientId}": {
+      "parameters": [
+        { "name": "clientId", "in": "path", "required": true, "description": "The client_id returned at registration.", "schema": { "type": "string", "minLength": 1 } }
+      ],
+      "get": {
+        "operationId": "getOidcClient",
+        "tags": ["OIDC clients"],
+        "summary": "Read a client",
+        "description": "The response never contains the secret or its hash.",
+        "responses": {
+          "200": {
+            "description": "The client.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OidcClientResult" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/ClientNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "patch": {
+        "operationId": "updateOidcClient",
+        "tags": ["OIDC clients"],
+        "summary": "Change, disable, or enable a client",
+        "description": "At least one field. A list replaces the previous list. client_id and the kind of client cannot change: an MCP client keeps its resource and only the mcp:tools scope, and a sign-in client needs openid. accessResourceIds requires the entitlements scope if not empty, so removing that scope needs an empty list in the same request. enabled: false rejects authorization, code exchange, and UserInfo, revokes opaque tokens and unused authorization codes, and notifies the client's active sessions through back-channel logout. Enabling allows sign-in again with the same secret; earlier tokens stay unusable. Removing a linked resource notifies the members who were entitled to it through this client. Notices are sent after the change is saved and a failed notice does not undo it. An MCP access token already issued stays valid for at most 5 minutes.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateOidcClientRequest" }, "example": { "enabled": false } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated client.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OidcClientResult" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/ClientNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteOidcClient",
+        "tags": ["OIDC clients"],
+        "summary": "Delete a client permanently",
+        "description": "Notifies the client's active sessions, then removes its credentials, tokens, and links. Its history is kept. An MCP access token already issued stays valid for at most 5 minutes.",
+        "responses": {
+          "204": {
+            "description": "Deleted.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/ClientNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/oidc/clients/{clientId}/secret": {
+      "parameters": [
+        { "name": "clientId", "in": "path", "required": true, "description": "The client_id returned at registration.", "schema": { "type": "string", "minLength": 1 } }
+      ],
+      "post": {
+        "operationId": "replaceOidcClientSecret",
+        "tags": ["OIDC clients"],
+        "summary": "Replace the client secret",
+        "description": "The old secret fails immediately, with no overlap: the application cannot exchange codes until it has the new one. Sessions and tokens continue. The new secret is returned only here; if the response is lost, replace it again.",
+        "responses": {
+          "201": {
+            "description": "The new secret.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OidcClientSecret" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/ClientNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/auth-events": {
+      "get": {
+        "operationId": "listAuthEvents",
+        "tags": ["History"],
+        "summary": "List the authentication and security history",
+        "description": "Newest first; events with the same time are ordered by an internal ID, so pages neither skip nor repeat them. Filters combine. Events added while paging can be missing from the pages that follow. An owner sees every event. A community_admin does not see events whose account is an owner or a deleted account, whose former role is unknown, and gets actor null when the actor is an owner or a deleted account. Unknown or repeated query parameters are rejected. Reading the history is not recorded. There is no operation to create, edit, or delete events.",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "$ref": "#/components/schemas/AuthEventCategory" } },
+          { "name": "type", "in": "query", "description": "Must belong to category if both are given.", "schema": { "$ref": "#/components/schemas/AuthEventType" } },
+          { "name": "outcome", "in": "query", "schema": { "type": "string", "enum": ["success", "failure", "pending"] } },
+          { "name": "userId", "in": "query", "description": "Events where the account is the subject or the actor. A community_admin gets no events for an owner or a deleted account.", "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+          { "name": "clientId", "in": "query", "description": "Works for deleted clients.", "schema": { "type": "string", "minLength": 1, "maxLength": 128 } },
+          { "name": "from", "in": "query", "description": "Included. ISO 8601 with a time zone; encode + as %2B.", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "description": "Not included.", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "limit", "in": "query", "description": "Page size.", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } },
+          { "name": "cursor", "in": "query", "description": "The nextCursor of the previous page. Opaque. A cursor whose event has since been purged is rejected.", "schema": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events visible to the caller.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+              "X-Request-Id": { "$ref": "#/components/headers/RequestId" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthEventList" } } }
           },
           "400": { "$ref": "#/components/responses/InvalidInput" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
@@ -687,6 +824,57 @@
       "BearerChallenge": { "description": "The API requires a valid Bearer token.", "schema": { "type": "string", "const": "Bearer" } }
     },
     "schemas": {
+      "AuthEventCategory": { "type": "string", "enum": ["authentication", "access", "account", "client", "mfa"] },
+      "AuthEventType": { "type": "string", "enum": ["porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out", "access_granted", "access_revoked", "member_group_joined", "member_group_left", "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted"] },
+      "AuthEventParty": {
+        "type": "object", "required": ["id", "name"], "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": ["string", "null"], "description": "The current name, or null if it was deleted." }
+        }
+      },
+      "AuthEvent": {
+        "type": "object",
+        "required": ["id", "occurredAt", "category", "type", "source", "outcome", "account", "actor", "client", "target", "details"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "description": "Opaque and stable." },
+          "occurredAt": { "type": "string", "format": "date-time" },
+          "category": { "$ref": "#/components/schemas/AuthEventCategory" },
+          "type": { "$ref": "#/components/schemas/AuthEventType" },
+          "source": { "type": "string", "enum": ["sso", "admin_api"] },
+          "outcome": { "type": "string", "enum": ["success", "failure", "pending"] },
+          "account": { "oneOf": [{ "$ref": "#/components/schemas/AuthEventParty" }, { "type": "null" }], "description": "Who the event is about." },
+          "actor": { "oneOf": [{ "$ref": "#/components/schemas/AuthEventParty" }, { "type": "null" }], "description": "The administrator who made a change." },
+          "client": { "oneOf": [{ "$ref": "#/components/schemas/AuthEventParty" }, { "type": "null" }], "description": "The connected application." },
+          "target": {
+            "description": "What changed.",
+            "oneOf": [{
+              "type": "object", "required": ["type", "id", "name"], "additionalProperties": false,
+              "properties": {
+                "type": { "type": "string", "enum": ["resource", "member_group", "client"] },
+                "id": { "type": "string" },
+                "name": { "type": ["string", "null"] }
+              }
+            }, { "type": "null" }]
+          },
+          "details": {
+            "type": "object", "additionalProperties": false,
+            "description": "Fields by type: access_granted and access_revoked have grantId, resourceId, and memberGroupId for a group grant; member_group_joined and member_group_left have memberGroupId; client_updated has changedFields (names separated by commas); client_sign_out has reason when it was not a sign-out. Other types have none.",
+            "properties": {
+              "grantId": { "type": "string" }, "resourceId": { "type": "string" }, "memberGroupId": { "type": "string" },
+              "changedFields": { "type": "string" }, "reason": { "type": "string" }
+            }
+          }
+        }
+      },
+      "AuthEventList": {
+        "type": "object", "required": ["events", "nextCursor"], "additionalProperties": false,
+        "properties": {
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/AuthEvent" } },
+          "nextCursor": { "type": ["string", "null"], "description": "null on the last page." }
+        }
+      },
       "Group": { "type": "string", "enum": ["owner", "community_admin", "member"] },
       "Name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Length is checked after trimming surrounding whitespace." },
       "Email": { "type": "string", "format": "email", "maxLength": 254, "description": "Trimmed and lowercased before validation and lookup." },
@@ -936,6 +1124,48 @@
           }
         }
       },
+      "OidcClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["client_id", "name", "enabled", "redirectUris", "postLogoutRedirectUris", "backchannelLogoutUri", "allowedScopes", "resources", "accessResourceIds", "createdAt", "updatedAt"],
+        "properties": {
+          "client_id": { "type": "string" },
+          "name": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "redirectUris": { "type": "array", "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "postLogoutRedirectUris": { "type": "array", "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "backchannelLogoutUri": { "type": ["string", "null"], "format": "uri" },
+          "allowedScopes": { "type": "array", "items": { "enum": ["openid", "profile", "email", "entitlements", "mcp:tools"] } },
+          "resources": { "type": "array", "description": "The OAuth resource of an MCP client; empty for a sign-in client.", "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "accessResourceIds": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "OidcClientResult": { "type": "object", "required": ["client"], "properties": { "client": { "$ref": "#/components/schemas/OidcClient" } } },
+      "OidcClientList": {
+        "type": "object",
+        "required": ["clients", "nextCursor"],
+        "properties": {
+          "clients": { "type": "array", "items": { "$ref": "#/components/schemas/OidcClient" } },
+          "nextCursor": { "type": ["string", "null"] }
+        }
+      },
+      "OidcClientSecret": { "type": "object", "required": ["client_id", "client_secret"], "properties": { "client_id": { "type": "string" }, "client_secret": { "type": "string" } } },
+      "UpdateOidcClientRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "redirectUris": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "postLogoutRedirectUris": { "type": "array", "maxItems": 10, "items": { "type": "string", "format": "uri", "maxLength": 2048 } },
+          "backchannelLogoutUri": { "type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048 },
+          "allowedScopes": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "enum": ["openid", "profile", "email", "entitlements", "mcp:tools"] } },
+          "accessResourceIds": { "type": "array", "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+          "enabled": { "type": "boolean" }
+        }
+      },
       "Error": {
         "type": "object",
         "required": ["error"],
@@ -1080,6 +1310,16 @@
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
             "examples": { "invalid_input": { "value": { "error": { "code": "invalid_input", "message": "Invalid query parameters." } } } }
+          }
+        }
+      },
+      "ClientNotFound": {
+        "description": "The client does not exist (`client_not_found`).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/NoStore" }, "X-Request-Id": { "$ref": "#/components/headers/RequestId" } },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "client_not_found": { "value": { "error": { "code": "client_not_found", "message": "Client not found." } } } }
           }
         }
       },

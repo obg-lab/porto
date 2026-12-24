@@ -34,6 +34,15 @@ export function seedCredentials() {
   };
 }
 
+export function historyRetentionDays() {
+  const value = process.env.PORTO_HISTORY_RETENTION_DAYS?.trim() || "180";
+  const days = Number(value);
+  if (!/^\d+$/.test(value) || days < 30 || days > 730) {
+    throw new Error("Missing or invalid PORTO_HISTORY_RETENTION_DAYS. Use a whole number of days from 30 to 730.");
+  }
+  return days;
+}
+
 export function logoutUrls() {
   return (process.env.PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS ?? "").split(",").map((url) => url.trim()).filter(Boolean);
 }

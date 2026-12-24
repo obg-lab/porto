@@ -1,11 +1,13 @@
 import { openDatabase } from "./database";
 import { authConfig, databaseConfig, logoutUrls, mcpOAuthConfig } from "./env";
-import { adminApi, clientRegistrationApi } from "./http";
+import { adminApi, clientApi, clientRegistrationApi } from "./http";
 import { createIdentity } from "./service";
 import { createFederation } from "./federation";
 import { accessApi } from "../access/http";
 import { createAccess } from "../access/service";
 import { log } from "../logging";
+import { historyApi } from "../history/http";
+import { createHistory } from "../history/service";
 
 let runtime: ReturnType<typeof loadRuntime> | undefined;
 
@@ -19,8 +21,8 @@ async function loadRuntime() {
   const access = createAccess(db, { onAccessLost: federation.notifyAccessLost, mcpResource: mcp?.resource });
   log("info", "runtime.initialized");
   return {
-    admin: adminApi(identity), federation, register: clientRegistrationApi(identity, federation),
-    access: accessApi(identity, access),
+    admin: adminApi(identity), federation, register: clientRegistrationApi(identity, federation), clients: clientApi(identity, federation.clients),
+    access: accessApi(identity, access), history: historyApi(identity, createHistory(db)),
   };
 }
 

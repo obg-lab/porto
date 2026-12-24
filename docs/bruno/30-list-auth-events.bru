@@ -1,0 +1,30 @@
+meta {
+  name: List authentication history
+  type: http
+  seq: 30
+}
+
+docs {
+  Newest first. Filters: `category`, `type`, `outcome`, `userId`, `clientId`, `from`, `to` (ISO 8601 with a time zone; write `+` as `%2B`), `limit`, and `cursor`.
+}
+
+get {
+  url: {{baseUrl}}/api/admin/auth-events?limit=20
+  body: none
+  auth: bearer
+}
+
+params:query {
+  limit: 20
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List authentication history succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.events).to.be.an("array");
+  });
+}

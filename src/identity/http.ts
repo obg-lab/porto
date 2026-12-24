@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
-import { endpoint, headers, json, jsonInput, parseInput } from "../http";
+import { endpoint, headers, json, jsonInput, noContent, parseInput } from "../http";
 import { log, withSensitiveValues } from "../logging";
-import { clientInput, createInput, editInput, listUsersInput, loginInput } from "./input";
+import { clientEditInput, clientInput, createInput, editInput, listClientsInput, listUsersInput, loginInput } from "./input";
 import type { createFederation } from "./federation";
 import { type createIdentity, IdentityError } from "./service";
 
@@ -47,4 +47,26 @@ export function clientRegistrationApi(identity: ReturnType<typeof createIdentity
     const actor = await identity.authenticate(request.headers.get("authorization"));
     return json(await federation.register(actor, await jsonInput(request, clientInput)), 201);
   });
+}
+
+export function clientApi(identity: ReturnType<typeof createIdentity>, clients: ReturnType<typeof createFederation>["clients"]) {
+  const actor = (request: Request) => identity.authenticate(request.headers.get("authorization"));
+  return {
+    list: endpoint(async (request: Request) => {
+      const actorId = await actor(request);
+      return json(await clients.list(actorId, queryInput(request, listClientsInput)));
+    }),
+    get: endpoint(async (request: Request, clientId: string) =>
+      json({ client: await clients.get(await actor(request), clientId) })),
+    edit: endpoint(async (request: Request, clientId: string) => {
+      const actorId = await actor(request);
+      return json({ client: await clients.edit(actorId, clientId, await jsonInput(request, clientEditInput)) });
+    }),
+    replaceSecret: endpoint(async (request: Request, clientId: string) =>
+      json(await clients.replaceSecret(await actor(request), clientId), 201)),
+    remove: endpoint(async (request: Request, clientId: string) => {
+      await clients.remove(await actor(request), clientId);
+      return noContent();
+    }),
+  };
 }

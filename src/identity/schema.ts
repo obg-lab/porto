@@ -57,4 +57,12 @@ export const authEvents = sqliteTable("auth_events", {
   targetType: text("target_type", { enum: ["resource", "member_group", "client"] }),
   targetId: text("target_id"),
   details: text("details", { mode: "json" }).$type<Record<string, string>>(),
-}, (table) => [index("auth_events_session_idx").on(table.sessionId, table.type)]);
+}, (table) => [
+  index("auth_events_session_idx").on(table.sessionId, table.type),
+  // The history reads newest first, alone or for one account, actor, client, or type.
+  index("auth_events_time_idx").on(table.occurredAt, table.id),
+  index("auth_events_account_idx").on(table.accountId, table.occurredAt, table.id),
+  index("auth_events_actor_idx").on(table.actorId, table.occurredAt, table.id),
+  index("auth_events_client_idx").on(table.clientId, table.occurredAt, table.id),
+  index("auth_events_type_idx").on(table.type, table.occurredAt, table.id),
+]);

@@ -1,6 +1,6 @@
 # Spec 006 — OIDC client management
 
-**Status:** Approved on 2026-12-23. Not implemented.
+**Status:** Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23 with integration tests and functional tests over HTTP for every operation and acceptance criterion. Logout delivery to a changed URL is covered only by integration tests. Not deployed or verified on Azion or with the remote database.
 
 [Spec 002](002-federated-sign-in.md) lets an administrator register a client. This spec covers the rest of its life: find it, change it, replace its secret, stop it, and delete it.
 
@@ -28,7 +28,7 @@ All paths require the administrative bearer token and return `Cache-Control: no-
 | `POST /api/admin/oidc/clients/{clientId}/secret` | Replace the secret | `201` |
 | `DELETE /api/admin/oidc/clients/{clientId}` | Delete permanently | `204` |
 
-A client response contains `client_id`, `name`, `enabled`, `redirectUris`, `postLogoutRedirectUris`, `backchannelLogoutUri`, `allowedScopes`, `resources`, `accessResourceIds`, `createdAt`, and `updatedAt`. It never contains the secret or its hash.
+A client response contains `client_id`, `name`, `enabled`, `redirectUris`, `postLogoutRedirectUris`, `backchannelLogoutUri`, `allowedScopes`, `resources`, `accessResourceIds`, `createdAt`, and `updatedAt`. It never contains the secret or its hash. Reading and editing return `{ "client": … }`; the list returns `{ "clients": […], "nextCursor": … }`. Replacing the secret returns `client_id` and `client_secret`, as registration does.
 
 ### Editable fields
 
@@ -40,7 +40,7 @@ A client response contains `client_id`, `name`, `enabled`, `redirectUris`, `post
 | `accessResourceIds` | Existing resources of type `application`. Requires the `entitlements` scope if not empty. |
 | `enabled` | `false` stops the client; `true` allows it again. |
 
-`client_id` and the client's kind cannot change. An MCP client keeps its single OAuth resource and the `mcp:tools` scope; it cannot become a sign-in client, or the reverse. Return `400` for an invalid value and `404` for an unknown client.
+`client_id` and the client's kind cannot change. An MCP client keeps its single OAuth resource and the `mcp:tools` scope; it cannot become a sign-in client, or the reverse. Return `400` for an invalid value and `404 client_not_found` for an unknown client. To remove the `entitlements` scope from a client with linked resources, send `accessResourceIds: []` in the same request.
 
 ## Effect on active use
 
@@ -55,13 +55,15 @@ A client response contains `client_id`, `name`, `enabled`, `redirectUris`, `post
 - Replacing a secret has no overlap period. The application cannot exchange codes until it has the new secret, so the interface must say this first.
 - Return a new secret only once and never log it. If the response is lost, replace the secret again.
 - An MCP access token already issued stays valid for at most 5 minutes after its client is disabled or deleted, because the MCP validates it without calling Porto.
+- Disabling revokes the client's opaque tokens and deletes codes it has not exchanged, so enabling it again does not revive them.
+- Disabling or deleting makes one attempt per client sign-in, even if that sign-in already received an access-change notice, because the earlier attempt may have failed.
 - Commit the change before sending logout notices. A failed notice does not undo it.
 - Deleting a client keeps its history. Events still show the client ID.
 - Every instance must apply a change on its next request. Do not keep client data in instance memory.
 
 ## History
 
-Record `client_registered`, `client_updated`, `client_disabled`, `client_enabled`, `client_secret_replaced`, and `client_deleted` with the actor. For updates, record the names of the changed fields, not their values.
+Record `client_registered`, `client_updated`, `client_disabled`, `client_enabled`, `client_secret_replaced`, and `client_deleted` with the actor. For updates, record the names of the changed fields, not their values. An edit that changes nothing, or only reorders a list, records no event. A change to `enabled` records only `client_disabled` or `client_enabled`.
 
 ## Acceptance criteria
 

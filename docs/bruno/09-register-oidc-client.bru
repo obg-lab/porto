@@ -38,6 +38,10 @@ body:json {
   }
 }
 
+script:post-response {
+  if (res.status === 201) bru.setVar("oidcClientId", res.body.client_id);
+}
+
 tests {
   test("Registers the client and returns its one-time secret", () => {
     expect(res.status).to.equal(201);

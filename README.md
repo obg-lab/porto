@@ -92,6 +92,18 @@ See the [OpenAPI 3.1 reference](docs/openapi.json) for request and response sche
 
 Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. `pnpm test:functional` sends HTTP requests to a disposable Porto and needs `openssl`. `pnpm test:e2e` also needs Chromium (`pnpm exec playwright install chromium`), the Azion CLI, and a checkout of [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) with its dependencies installed, at `../fastmcp-oauth` or in `PORTO_MCP_POC_DIR`. Neither reads your `.env`. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
 
+### Authentication history
+
+`GET /api/admin/auth-events` lists sign-ins, sign-outs, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
+
+Events are kept for `PORTO_HISTORY_RETENTION_DAYS` days: 180 by default, from 30 to 730. Porto has no background worker, so **nothing is deleted until you run** the purge, for example once a day from your scheduler, with the same database settings as the app:
+
+```sh
+pnpm db:purge-history
+```
+
+It deletes expired events in batches, prints how many, and is safe to run again. It keeps the sign-ins of sessions that are still active, which Porto needs to send sign-out notices. The default period is a product choice, not legal advice: set the one that applies to your community.
+
 ### API logging
 
 Porto emits one JSON object per log line to the server console. `PORTO_LOG_LEVEL=info` is the default: it reports REST and OIDC request outcomes (operation, status, duration, and request ID), successful and rejected sign-ins, administrative writes, and back-channel logout delivery. Set `PORTO_LOG_LEVEL=debug` and restart Porto to see internal checkpoints for request validation, authentication, database statement types and SQL text (without bound parameters), and audit writes. `warn` and `error` are also supported.

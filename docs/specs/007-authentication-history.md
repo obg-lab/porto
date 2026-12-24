@@ -1,6 +1,6 @@
 # Spec 007 — Authentication and security history
 
-**Status:** Approved on 2026-12-23. Not implemented. [Spec 002](002-federated-sign-in.md) already records sign-in and sign-out events, but nothing can read them.
+**Status:** Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23: functional tests over HTTP cover criteria 1–5, and integration tests cover the purge and 100,000 events. The history screen belongs to [Spec 008](008-admin-panel.md). Not deployed or verified on Azion or with the remote database.
 
 An administrator can answer "did this member sign in?", "why was this person signed out?", and "who changed this access?" without querying the database.
 
@@ -35,18 +35,21 @@ Events stay in the existing `auth_events` table. Add an optional `actorId` (the 
 | Parameter | Rule |
 | --- | --- |
 | `category`, `type`, `outcome` | Exact values. `type` must belong to `category` if both are given. |
-| `userId` | Events where the account is the subject, the actor, or the target. |
+| `userId` | Events where the account is the subject or the actor. No event type has an account as its target yet; include it here when one does. |
 | `clientId` | Exact value. Works for deleted clients. |
 | `from`, `to` | ISO 8601 with a time zone. `from` is included, `to` is not. |
 | `limit`, `cursor` | Default 50, maximum 100. |
 
 Order by time, newest first, then by ID so that events with the same timestamp are neither skipped nor repeated. An event contains `id`, `occurredAt`, `category`, `type`, `source`, `outcome`, `account`, `actor`, `client`, `target`, and `details`. `account`, `actor`, and `client` contain an ID and the current name, or `null` for the name if it was deleted.
 
-Return `400` for an invalid filter or cursor. There is no endpoint to create, edit, or delete events.
+The public `id` is a hash, because some internal IDs contain a session ID. Some sign-in and sign-out times have whole-second precision, so events within the same second can appear out of order. An event added while paging can be missed if it sorts before the cursor.
+
+Return `400` for an invalid, unknown, or repeated filter, an invalid cursor, or a cursor whose event was purged. There is no endpoint to create, edit, or delete events.
 
 ## Authorization and privacy
 
-- `owner` sees every event. `community_admin` does not see events in which an owner is the account or target. If an owner is only the actor, show the event and replace the actor with `null`.
+- `owner` sees every event. `community_admin` does not see events in which an owner is the account or target. If an owner is only the actor, show the event and replace the actor with `null`. For a `community_admin`, filtering by an owner's ID returns nothing.
+- The former role of a deleted account is not recorded, so a `community_admin` does not see events about any deleted account. Visibility follows the current role: after an owner is demoted, their earlier events become visible.
 - Do not include session IDs in responses.
 - Reading the history is not itself recorded in the MVP.
 - Deleting an account keeps its events with the account ID and no name or email. The ID remains personal data while it can be linked to other records.

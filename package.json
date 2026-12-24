@@ -12,7 +12,8 @@
     "test:e2e": "tsx tests/e2e/run.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/database.ts migrate",
-    "db:seed": "tsx scripts/database.ts seed"
+    "db:seed": "tsx scripts/database.ts seed",
+    "db:purge-history": "tsx scripts/database.ts purge-history"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.30",

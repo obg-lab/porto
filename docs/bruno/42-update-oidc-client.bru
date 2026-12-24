@@ -1,0 +1,39 @@
+meta {
+  name: Update OIDC client
+  type: http
+  seq: 42
+  tags: [
+    oidc-registration
+  ]
+}
+
+docs {
+  Send `"enabled": false` to disable the client, and `true` to enable it again.
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/oidc/clients/{{oidcClientId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno OIDC Client (updated)",
+    "enabled": true
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("oidcClientId")) throw new Error("Run Register OIDC client first.");
+}
+
+tests {
+  test("Update OIDC client succeeds", () => {
+    expect(res.status).to.equal(200);
+  });
+}

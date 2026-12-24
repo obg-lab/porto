@@ -1,9 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { entitlements, type Entitlement } from "../access/entitlements";
-import { accessResource, oauthClientAccessResource } from "../access/schema";
+import { oauthClientAccessResource } from "../access/schema";
 import { errorCategory, errorDetails, log, withSensitiveValues } from "../logging";
 import { recordAuthEvent } from "./audit";
+import {
+  createClientManagement, logoutUrlNotPermitted, recordClientEvent, requireApplicationResources, type SignInTarget,
+} from "./client-management";
 import type { Database, WriteTransaction } from "./database";
 import { federationAuth, hashClientSecret } from "./federation-auth";
 import { oauthClient, oauthClientResource, oauthResource, session as sessions } from "./federation-schema";
@@ -112,38 +115,48 @@ export function createFederation(db: Database, config: Config, send = fetch) {
       { ...client, userId: session.userId, sessionId: session.id })));
   }
 
+  // Client sign-ins inside live Porto sessions, oldest first.
+  const liveSignIns = (reader: Database | WriteTransaction, filter: SQL) => reader.select({
+    userId: sessions.userId, sessionId: sessions.id, clientId: oauthClient.clientId, metadata: oauthClient.metadata,
+    signInId: authEvents.id,
+  }).from(authEvents)
+    .innerJoin(sessions, eq(sessions.id, authEvents.sessionId))
+    .innerJoin(oauthClient, eq(oauthClient.clientId, authEvents.clientId))
+    .where(and(signedIn, gt(sessions.expiresAt, new Date()), filter))
+    // Sign-in times have whole-second precision, so insertion order breaks ties.
+    .orderBy(asc(authEvents.occurredAt), sql`${authEvents}.rowid`);
+
+  // Keeps the last entry of each client in each session.
+  const latest = (rows: SignInTarget[]) =>
+    [...new Map(rows.map((row) => [`${row.sessionId}:${row.clientId}`, row])).values()];
+
+  const sessionsOf = async (reader: Database | WriteTransaction, clientId: string) =>
+    latest(await liveSignIns(reader, eq(authEvents.clientId, clientId)));
+
   // The latest sign-in of each linked client in each live session of an account that lost access.
   async function accessLossTargets(reader: Database | WriteTransaction, lost: Entitlement[]) {
     if (!lost.length) return [];
     const pairs = new Set(lost.map(({ userId, resourceId }) => `${userId}\n${resourceId}`));
-    const rows = await reader.select({
-      userId: sessions.userId, sessionId: sessions.id, clientId: oauthClient.clientId, metadata: oauthClient.metadata,
-      resourceId: oauthClientAccessResource.resourceId, signInId: authEvents.id,
-    }).from(authEvents)
-      .innerJoin(sessions, eq(sessions.id, authEvents.sessionId))
-      .innerJoin(oauthClient, eq(oauthClient.clientId, authEvents.clientId))
-      .innerJoin(oauthClientAccessResource, eq(oauthClientAccessResource.clientId, oauthClient.clientId))
-      .where(and(signedIn, gt(sessions.expiresAt, new Date()),
-        inArray(sessions.userId, [...new Set(lost.map(({ userId }) => userId))])))
-      // Sign-in times have whole-second precision, so insertion order breaks ties.
-      .orderBy(asc(authEvents.occurredAt), sql`${authEvents}.rowid`);
-    const targets = new Map<string, (typeof rows)[number]>();
-    for (const row of rows) {
-      if (pairs.has(`${row.userId}\n${row.resourceId}`)) targets.set(`${row.sessionId}:${row.clientId}`, row);
-    }
-    return [...targets.values()];
+    const signIns = await liveSignIns(reader,
+      inArray(sessions.userId, [...new Set(lost.map(({ userId }) => userId))]));
+    const links = await reader.select().from(oauthClientAccessResource)
+      .where(inArray(oauthClientAccessResource.clientId, [...new Set(signIns.map(({ clientId }) => clientId))]));
+    return latest(signIns).filter(({ userId, clientId }) =>
+      links.some((link) => link.clientId === clientId && pairs.has(`${userId}\n${link.resourceId}`)));
   }
 
-  // The access change is already committed, so a failure here is only reported.
-  async function deliverAccessLoss(targets: Awaited<ReturnType<typeof accessLossTargets>>) {
+  // One attempt per client sign-in and kind of notice. A new sign-in starts a new client session to end.
+  async function deliverToSignIns(targets: SignInTarget[], kind: "access" | "removed", reason: string) {
     log("debug", "oidc.logout_targets_resolved", { count: targets.length });
     const results = await Promise.allSettled(targets.map((target) =>
-      // A new sign-in starts a new client session, which may need to be ended again.
-      deliver(`logout:${target.sessionId}:${target.clientId}:access:${target.signInId}`, target, { reason: "access_change" })));
+      deliver(`logout:${target.sessionId}:${target.clientId}:${kind}:${target.signInId}`, target, { reason })));
     for (const result of results) {
       if (result.status === "rejected") log("error", "oidc.logout_delivery_errored", { error: errorDetails(result.reason) });
     }
   }
+
+  // The access change is already committed, so a failure here is only reported.
+  const deliverAccessLoss = (targets: SignInTarget[]) => deliverToSignIns(targets, "access", "access_change");
 
   async function notifyAccessLost(lost: Entitlement[]) {
     try {
@@ -158,7 +171,14 @@ export function createFederation(db: Database, config: Config, send = fetch) {
     return () => deliverAccessLoss(targets);
   }
 
+  const clients = createClientManagement(db, trusted, {
+    sessionsOf, accessLossTargets, deliverAccessLoss,
+    // A client gets this notice even after an access notice: that attempt may have failed.
+    deliverRemoval: (targets, reason) => deliverToSignIns(targets, "removed", reason),
+  });
+
   return {
+    clients,
     notifyAccessLost,
     prepareAccountRemoval,
 
@@ -167,20 +187,14 @@ export function createFederation(db: Database, config: Config, send = fetch) {
         await actorGroup(tx, actorId);
         if (!trusted.has(input.backchannelLogoutUri)) {
           log("debug", "oidc.client_registration_rejected", { reason: "logout_url_not_allowed" });
-          throw new IdentityError(400, "invalid_input", "The back-channel logout URL is not permitted by this installation.");
+          throw logoutUrlNotPermitted();
         }
         const resource = input.resources?.[0];
         if (resource && resource !== config.mcp?.resource) {
           throw new IdentityError(400, "invalid_input", "The MCP resource is not permitted by this installation.");
         }
         const accessResourceIds = input.accessResourceIds ?? [];
-        if (accessResourceIds.length) {
-          const found = await tx.select({ id: accessResource.id }).from(accessResource)
-            .where(and(inArray(accessResource.id, accessResourceIds), eq(accessResource.type, "application")));
-          if (found.length !== accessResourceIds.length) {
-            throw new IdentityError(400, "invalid_input", "Access resources must be existing application resources.");
-          }
-        }
+        await requireApplicationResources(tx, accessResourceIds);
         const clientId = randomUUID();
         const clientSecret = randomBytes(32).toString("base64url");
         const now = new Date();
@@ -203,6 +217,7 @@ export function createFederation(db: Database, config: Config, send = fetch) {
           }).onConflictDoNothing({ target: oauthResource.identifier });
           await tx.insert(oauthClientResource).values({ id: randomUUID(), clientId, resourceId: resource, createdAt: now });
         }
+        await recordClientEvent(tx, "client_registered", actorId, clientId);
         return { client_id: clientId, client_secret: clientSecret };
       }, { behavior: "immediate" });
       log("info", "oidc.client_registered", {
