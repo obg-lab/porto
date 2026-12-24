@@ -24,6 +24,8 @@ async function main() {
     });
     const [code] = await once(tests, "exit");
     process.exitCode = code ?? 1;
+    // Next's dev server has twice answered its own 404 for routes that exist, for a whole run.
+    if (code !== 0) console.log(`# server log and routes kept in ${await porto.keepEvidence()}`);
   } finally {
     await porto.stop();
     console.log(`# functional run took ${((performance.now() - started) / 1000).toFixed(1)} s`);

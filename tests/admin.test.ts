@@ -9,6 +9,7 @@ import { openLocalDatabase } from "../src/identity/database";
 import { createIdentity } from "../src/identity/service";
 import { user } from "../src/identity/schema";
 import { adminApi } from "../src/identity/http";
+import { currentCode } from "./mfa-support";
 import { accessGrant, accessResource, memberGroup, memberGroupMembership } from "../src/access/schema";
 
 const config = {
@@ -45,10 +46,10 @@ function request(method = "GET", token?: string, body?: unknown) {
 }
 
 test("seed is idempotent and login works on a second instance without cookies", async (t) => {
-  const { service, api, other } = await fixture(t);
+  const { db, service, api, other } = await fixture(t);
   assert.equal(await service.seed(() => owner), true);
   assert.equal(await service.seed(() => assert.fail("seed must not read credentials again")), false);
-  const login = await api.login(request("POST", undefined, ownerCredentials()));
+  const login = await api.login(request("POST", undefined, await withCode(db, ownerCredentials())));
   assert.equal(login.status, 200);
   assert.equal(login.headers.get("set-cookie"), null);
   assert.equal(login.headers.get("cache-control"), "no-store");
@@ -67,29 +68,36 @@ function ownerCredentials() {
 }
 
 test("an owner creates a community admin and demotion revokes access on the next request", async (t) => {
-  const { service, api, other } = await fixture(t);
+  const { db, service, api, other } = await fixture(t);
   await service.seed(() => owner);
-  const ownerToken = await loginToken(api, ownerCredentials());
+  const ownerToken = await loginToken(db, api, ownerCredentials());
   const admin = { ...owner, email: "admin@example.test", group: "community_admin" };
   const created = await api.create(request("POST", ownerToken, admin));
   assert.equal(created.status, 201);
   const { user } = await created.json();
-  const token = await loginToken(api, { email: admin.email, password: admin.password });
+  const token = await loginToken(db, api, { email: admin.email, password: admin.password });
   assert.equal((await other.list(request("GET", token))).status, 200);
   assert.equal((await api.edit(request("PATCH", ownerToken, { group: "member" }), user.id)).status, 200);
   assert.equal((await other.list(request("GET", token))).status, 403);
 });
 
-async function loginToken(api: ReturnType<typeof adminApi>, credentials: { email: string; password: string }) {
-  const login = await api.login(request("POST", undefined, credentials));
+type Db = Awaited<ReturnType<typeof openLocalDatabase>>;
+
+// Turns on the account's second factor on first use.
+async function withCode(db: Db, credentials: { email: string; password: string }) {
+  return { ...credentials, totp: await currentCode(db, config, credentials.email) };
+}
+
+async function loginToken(db: Db, api: ReturnType<typeof adminApi>, credentials: { email: string; password: string }) {
+  const login = await api.login(request("POST", undefined, await withCode(db, credentials)));
   assert.equal(login.status, 200);
   return (await login.json()).accessToken as string;
 }
 
 test("the API rejects missing, invalid and expired tokens", async (t) => {
-  const { service, api } = await fixture(t);
+  const { db, service, api } = await fixture(t);
   await service.seed(() => owner);
-  const token = await loginToken(api, ownerCredentials());
+  const token = await loginToken(db, api, ownerCredentials());
   const { users } = await (await api.list(request("GET", token))).json();
   const expired = await new SignJWT({})
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -108,15 +116,15 @@ test("the API rejects missing, invalid and expired tokens", async (t) => {
 });
 
 test("a community admin manages non-owners but cannot grant or modify ownership", async (t) => {
-  const { service, api, other } = await fixture(t);
+  const { db, service, api, other } = await fixture(t);
   await service.seed(() => owner);
-  const ownerToken = await loginToken(api, ownerCredentials());
+  const ownerToken = await loginToken(db, api, ownerCredentials());
   const ownerList = await api.list(request("GET", ownerToken));
   const ownerId = (await ownerList.json()).users[0].id;
   const admin = { ...owner, email: "admin@example.test", group: "community_admin" };
   const created = await api.create(request("POST", ownerToken, admin));
   const adminId = (await created.json()).user.id;
-  const token = await loginToken(api, { email: admin.email, password: admin.password });
+  const token = await loginToken(db, api, { email: admin.email, password: admin.password });
 
   assert.equal((await api.get(request("GET", token), ownerId)).status, 404);
   assert.equal((await api.edit(request("PATCH", token, { name: "Changed" }), ownerId)).status, 403);
@@ -134,23 +142,23 @@ test("a community admin manages non-owners but cannot grant or modify ownership"
   assert.equal((await api.create(request("POST", token, { ...member, email: " MEMBER@example.test " }))).status, 409);
   assert.equal((await api.login(request("POST", undefined, { email: member.email, password: member.password }))).status, 403);
   assert.equal((await api.edit(request("PATCH", token, { group: "community_admin" }), memberId)).status, 200);
-  const promoted = await loginToken(api, { email: member.email, password: member.password });
+  const promoted = await loginToken(db, api, { email: member.email, password: member.password });
   const updated = await api.edit(request("PATCH", token, { name: "New name", email: "renamed@example.test" }), memberId);
   assert.equal(updated.status, 200);
   assert.equal((await (await api.get(request("GET", token), memberId)).json()).user.name, "New name");
-  await loginToken(api, { email: "renamed@example.test", password: member.password });
+  await loginToken(db, api, { email: "renamed@example.test", password: member.password });
   assert.equal((await api.remove(request("DELETE", token), memberId)).status, 204);
   assert.equal((await other.list(request("GET", promoted))).status, 401);
 });
 
 for (const operation of ["delete", "demote"] as const) {
   test(`concurrent owner ${operation} operations leave an owner`, async (t) => {
-    const { service, api, other } = await fixture(t);
+    const { db, service, api, other } = await fixture(t);
     await service.seed(() => owner);
-    const tokenA = await loginToken(api, ownerCredentials());
+    const tokenA = await loginToken(db, api, ownerCredentials());
     const ownerB = { ...owner, email: "second@example.test", group: "owner" };
     assert.equal((await api.create(request("POST", tokenA, ownerB))).status, 201);
-    const tokenB = await loginToken(other, { email: ownerB.email, password: ownerB.password });
+    const tokenB = await loginToken(db, other, { email: ownerB.email, password: ownerB.password });
     const { users } = await (await api.list(request("GET", tokenA))).json();
     const idA = users.find((u: { email: string }) => u.email === owner.email).id;
     const idB = users.find((u: { email: string }) => u.email === ownerB.email).id;
@@ -172,7 +180,7 @@ for (const operation of ["delete", "demote"] as const) {
 test("the account list filters, pages in a stable order and hides owners from community admins", async (t) => {
   const { db, service, api } = await fixture(t);
   await service.seed(() => owner);
-  const ownerToken = await loginToken(api, ownerCredentials());
+  const ownerToken = await loginToken(db, api, ownerCredentials());
   const create = async (name: string, email: string, group = "member") => {
     const response = await api.create(request("POST", ownerToken, { name, email, group, password: owner.password }));
     assert.equal(response.status, 201);
@@ -227,7 +235,7 @@ test("the account list filters, pages in a stable order and hides owners from co
   assert.deepEqual((await list("resourceId=git&memberGroupId=workshop&q=ana&group=member")).emails, ["ana"]);
   assert.deepEqual((await list("resourceId=missing")).emails, []);
 
-  const token = await loginToken(api, { email: "admin@example.test", password: owner.password });
+  const token = await loginToken(db, api, { email: "admin@example.test", password: owner.password });
   for (const query of ["", "group=owner", "q=owner", "resourceId=git"]) {
     const { status, emails } = await list(query, token);
     assert.equal(status, 200);
@@ -247,7 +255,7 @@ test("the account list filters, pages in a stable order and hides owners from co
 test("the account list returns 50 accounts unless asked for more", async (t) => {
   const { db, service, api } = await fixture(t);
   await service.seed(() => owner);
-  const token = await loginToken(api, ownerCredentials());
+  const token = await loginToken(db, api, ownerCredentials());
   const at = new Date();
   await db.insert(user).values(Array.from({ length: 60 }, (_, index) => ({
     id: `bulk-${index}`, name: "Bulk", email: `bulk-${index}@example.test`, createdAt: at, updatedAt: at,

@@ -1,8 +1,10 @@
-// HTTP-only helpers. Nothing here imports Porto, and nothing prints passwords, tokens, codes, or cookies.
+// HTTP helpers. Only the second factor, in mfa-support.ts, uses Porto directly. Nothing prints passwords,
+// tokens, codes, or cookies.
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { completeSecondFactor, withCode } from "./mfa-support";
 
 export function setting(name: `PORTO_TEST_${string}`) {
   const value = process.env[name];
@@ -52,8 +54,10 @@ export function expectStatus(reply: Reply, status: number, code?: string, contex
   return reply.body;
 }
 
-export async function login(email: string, password: string): Promise<string> {
-  return expectStatus(await api("POST", "/api/admin/auth/login", { body: { email, password } }), 200, undefined, "login").accessToken;
+/** Signs an administrator in, turning the second factor on first if the account has none. */
+export function login(email: string, password: string): Promise<string> {
+  return withCode(email, async (totp) => expectStatus(
+    await api("POST", "/api/admin/auth/login", { body: { email, password, totp } }), 200, undefined, "login").accessToken);
 }
 
 export const ownerCredentials = () => ({
@@ -203,7 +207,17 @@ export function browser(credentials: { email: string; password: string }) {
     assert.ok([...form.keys()].some((name) => name.startsWith("$ACTION")), "the sign-in page has no server action form");
     form.set("email", credentials.email);
     form.set("password", credentials.password);
-    return send(page, { method: "POST", headers: { origin }, body: form });
+    const answer = await send(page, { method: "POST", headers: { origin }, body: form });
+    if (!answer.headers.get("location")?.endsWith("/sso/second-factor")) return answer;
+    const step = await completeSecondFactor(credentials.email, [...jar].map(([name, value]) => `${name}=${value}`).join("; "));
+    assert.equal(step.status, "ok", "second factor");
+    assert.ok(step.status === "ok");
+    for (const cookie of step.setCookie.split(/,(?=\s*[\w.-]+=)/)) {
+      const [pair] = cookie.trim().split(";");
+      const index = pair.indexOf("=");
+      jar.set(pair.slice(0, index), pair.slice(index + 1));
+    }
+    return new Response(null, { status: 303, headers: { location: step.redirectTo } });
   }
 
   return {

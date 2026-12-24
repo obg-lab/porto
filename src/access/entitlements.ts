@@ -1,4 +1,4 @@
-import { and, asc, eq, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
 import type { Database, WriteTransaction } from "../identity/database";
 import { accessGrant, accessResource, memberGroupMembership, oauthClientAccessResource } from "./schema";
 
@@ -45,6 +45,12 @@ export async function entitlements(db: DbReader, filter: Partial<Entitlement> = 
   }
   return [...pairs.values()];
 }
+
+// Subqueries for "which accounts", evaluated by the database however many there are.
+export const entitledUserIds = sql`(select user_id from access_grant where user_id is not null
+  union select m.user_id from member_group_membership m join access_grant g on g.member_group_id = m.member_group_id)`;
+export const directGrantUserIds = (resourceId: string) =>
+  sql`(select user_id from access_grant where resource_id = ${resourceId} and user_id is not null)`;
 
 export function entitlementChanges(before: Entitlement[], after: Entitlement[]) {
   const id = ({ userId, resourceId }: Entitlement) => `${userId}\n${resourceId}`;

@@ -3,14 +3,18 @@ import { migrate as migrateLocal } from "drizzle-orm/libsql/migrator";
 import { migrate as migrateTurso } from "drizzle-orm/tursodatabase-serverless/migrator";
 import { openLocalDatabase, openTursoDatabase } from "../src/identity/database";
 import { purgeHistory } from "../src/history/service";
-import { authConfig, databaseConfig, historyRetentionDays, seedCredentials } from "../src/identity/env";
+import { authConfig, databaseConfig, historyRetentionDays, logoutUrls, seedCredentials } from "../src/identity/env";
+import { createFederation } from "../src/identity/federation";
 import { createIdentity } from "../src/identity/service";
 
 async function main() {
   const command = process.argv[2];
-  if (command !== "migrate" && command !== "seed" && command !== "purge-history") {
-    throw new Error("Expected migrate, seed, or purge-history.");
+  if (command !== "migrate" && command !== "seed" && command !== "purge-history" && command !== "reset-owner-mfa") {
+    throw new Error("Expected migrate, seed, purge-history, or reset-owner-mfa.");
   }
+  // `pnpm owner:reset-mfa --email <address>`
+  const email = command === "reset-owner-mfa" && process.argv[3] === "--email" ? process.argv[4] : undefined;
+  if (command === "reset-owner-mfa" && !email) throw new Error("Missing or invalid --email <owner address>.");
   loadEnvConfig(process.cwd());
   // Read before connecting, so a wrong period changes nothing.
   const retentionDays = command === "purge-history" ? historyRetentionDays() : 0;
@@ -24,6 +28,17 @@ async function main() {
       if (connection.kind === "local") await migrateLocal(connection.db, options);
       else await migrateTurso(connection.db, options);
       console.log("Database migrations applied.");
+    } else if (command === "reset-owner-mfa") {
+      const auth = authConfig();
+      const federation = createFederation(connection.db, { ...auth, logoutUrls: logoutUrls() });
+      const identity = createIdentity(connection.db, auth, { onSessionEnd: federation.prepareSessionEnd });
+      const result = await identity.resetOwnerMfa(email!);
+      console.log({
+        reset: "Second factor removed. The owner signs in with the password and sets it up again.",
+        not_enabled: "This owner has no second factor; nothing changed.",
+        not_an_owner: "No owner account has this email; nothing changed.",
+      }[result]);
+      if (result === "not_an_owner") process.exitCode = 1;
     } else if (command === "purge-history") {
       const deleted = await purgeHistory(connection.db, retentionDays);
       console.log(`Deleted ${deleted} history events older than ${retentionDays} days.`);

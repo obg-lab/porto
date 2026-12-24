@@ -12,8 +12,9 @@ import { accessGrant, accessResource, memberGroup, oauthClientAccessResource } f
 import { createAccess, uniqueConflict } from "../src/access/service";
 import { openLocalDatabase } from "../src/identity/database";
 import { oauthClient } from "../src/identity/federation-schema";
-import { authEvents } from "../src/identity/schema";
+import { authEvents, user } from "../src/identity/schema";
 import { createIdentity, type IdentityError } from "../src/identity/service";
+import { adminLogin } from "./mfa-support";
 
 const config = { baseURL: "http://localhost:3000", secret: "test-only-secret-with-more-than-32-characters", ttl: 900 };
 const password = "test-only-account-password";
@@ -40,7 +41,7 @@ async function fixture(t: TestContext, options: { onAccessLost?: (lost: Entitlem
   };
   const api = accessApi(identity, createAccess(db, settings));
   const other = accessApi(createIdentity(second, config), createAccess(second, settings));
-  const token = async (email: string) => (await identity.login(email, password)).accessToken;
+  const token = async (email: string) => (await adminLogin(db, config, identity, email, password)).accessToken;
   const ownerToken = await token("owner@example.test");
   const ownerId = await identity.authenticate(`Bearer ${ownerToken}`);
   const create = async (name: string, group: "community_admin" | "member") =>
@@ -381,4 +382,82 @@ test("a unique violation that gets past the checks still maps to the documented 
   assert.equal(await duplicate(() => db.insert(accessResource).values({ id: `r${++id}`, key: "k", name: "k", type: "application", ...at })), "key_in_use");
   assert.equal(await duplicate(() => db.insert(memberGroup).values({ id: `g${++id}`, name: "G", ...at })), "name_in_use");
   assert.equal(await duplicate(() => db.insert(accessGrant).values({ id: `a${++id}`, resourceId: "r1", memberGroupId: "g3", createdAt: new Date() })), "grant_exists");
+});
+
+test("a saved change reports who it gave access to and took it from, and REST answers do not change", async (t) => {
+  const f = await fixture(t);
+  const { api, tokens: { owner }, ids } = f;
+  const access = createAccess(f.db);
+  const { resource, group } = await scenario(f);
+  const pair = (userId: string) => ({ userId, resourceId: resource.id });
+  const nothing = { gained: [], lost: [], gainedTotal: 0, lostTotal: 0, otherAccounts: 0 };
+
+  assert.deepEqual((await access.addMember(ids.owner, group.id, ids.ana)).changes, nothing);
+  const granted = await access.createGrant(ids.owner, { resourceId: resource.id, memberGroupId: group.id });
+  assert.deepEqual(granted.changes, { ...nothing, gained: [pair(ids.ana)], gainedTotal: 1 });
+  assert.deepEqual((await access.addMember(ids.owner, group.id, ids.caio)).changes,
+    { ...nothing, gained: [pair(ids.caio)], gainedTotal: 1 });
+  assert.deepEqual((await access.addMember(ids.owner, group.id, ids.caio)).changes, nothing, "already a member");
+  assert.deepEqual((await access.removeMember(ids.owner, group.id, ids.caio)).changes,
+    { ...nothing, lost: [pair(ids.caio)], lostTotal: 1 });
+  assert.deepEqual((await access.removeGrant(ids.owner, granted.value!.id)).changes,
+    { ...nothing, lost: [pair(ids.ana)], lostTotal: 1 });
+
+  // An owner is only counted for a community_admin, after saving as in the preview.
+  await access.addMember(ids.owner, group.id, ids.owner);
+  const reviewed = (await access.createGrant(ids.admin, { resourceId: resource.id, memberGroupId: group.id }, true)).preview;
+  const saved = await access.createGrant(ids.admin, { resourceId: resource.id, memberGroupId: group.id });
+  assert.deepEqual(saved.changes, { ...nothing, gained: [pair(ids.ana)], gainedTotal: 1, otherAccounts: 1 });
+  assert.deepEqual(saved.changes, reviewed);
+
+  const response = await expect(api.createGrant(request("POST", owner, { resourceId: resource.id, userId: ids.caio })), 201);
+  assert.deepEqual(Object.keys(response), ["grant"]);
+});
+
+test("member groups of many accounts are read at once, without hidden accounts", async (t) => {
+  const f = await fixture(t);
+  const { ids } = f;
+  const access = createAccess(f.db);
+  const zeta = await access.createMemberGroup(ids.owner, { name: "Zeta" });
+  const alfa = await access.createMemberGroup(ids.owner, { name: "Alfa" });
+  for (const [group, userId] of [[zeta, ids.ana], [alfa, ids.ana], [zeta, ids.caio], [alfa, ids.owner]] as const) {
+    await access.addMember(ids.owner, group.id, userId);
+  }
+
+  const everyone = [ids.ana, ids.caio, ids.owner, ids.admin, "missing"];
+  const forOwner = await access.membershipsOf(ids.owner, everyone);
+  assert.deepEqual(forOwner.get(ids.ana), [{ id: alfa.id, name: "Alfa" }, { id: zeta.id, name: "Zeta" }]);
+  assert.deepEqual(forOwner.get(ids.owner), [{ id: alfa.id, name: "Alfa" }]);
+  assert.equal(forOwner.get(ids.admin), undefined);
+  const forAdmin = await access.membershipsOf(ids.admin, everyone);
+  assert.equal(forAdmin.get(ids.owner), undefined);
+  assert.deepEqual(forAdmin.get(ids.caio), [{ id: zeta.id, name: "Zeta" }]);
+  assert.equal((await access.membershipsOf(ids.owner, [])).size, 0);
+  await assert.rejects(access.membershipsOf(ids.ana, everyone), { code: "forbidden" });
+});
+
+test("accounts without any access are counted, and hidden blockers of a deletion too", async (t) => {
+  const f = await fixture(t);
+  const { ids } = f;
+  const access = createAccess(f.db);
+  const { resource, group } = await scenario(f);
+  const all = (await f.db.select({ id: user.id }).from(user)).length;
+  assert.equal(await access.accountsWithoutAccess(ids.owner), all);
+  assert.equal(await access.accountsWithoutAccess(ids.admin), all - 1);
+
+  await access.createGrant(ids.owner, { resourceId: resource.id, userId: ids.ana });
+  await access.addMember(ids.owner, group.id, ids.caio);
+  assert.equal(await access.accountsWithoutAccess(ids.owner), all - 1, "a group without grants gives nothing");
+  await access.createGrant(ids.owner, { resourceId: resource.id, memberGroupId: group.id });
+  await access.addMember(ids.owner, group.id, ids.owner);
+  await access.createGrant(ids.owner, { resourceId: resource.id, userId: ids.owner });
+  assert.equal(await access.accountsWithoutAccess(ids.owner), all - 3);
+  assert.equal(await access.accountsWithoutAccess(ids.admin), all - 3);
+
+  assert.equal(await access.hiddenBlockers(ids.owner, { resourceId: resource.id }), 0);
+  assert.equal(await access.hiddenBlockers(ids.admin, { resourceId: resource.id }), 1);
+  assert.equal(await access.hiddenBlockers(ids.admin, { memberGroupId: group.id }), 1);
+  await assert.rejects(access.accountsWithoutAccess(ids.ana), { code: "forbidden" });
+  assert.equal(access.mcpResource, undefined);
+  assert.equal(createAccess(f.db, { mcpResource }).mcpResource, mcpResource);
 });

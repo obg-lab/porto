@@ -22,13 +22,13 @@
         "operationId": "adminLogin",
         "tags": ["Authentication"],
         "summary": "Sign in as an administrator",
-        "description": "Authenticate an owner or community_admin with email and password. The API does not set a session cookie or issue a refresh token. Sign in again after expiration.",
+        "description": "Authenticate an owner or community_admin with email, password, and a second factor: `totp` or `recoveryCode`, never both. The second factor is set up in the browser. A recovery code is used up. The token records the second factor, and protected operations reject a token without it or one issued before the factor was reset. After 10 wrong codes in 15 minutes, second-factor attempts for the account are blocked for 15 minutes. A request without a code costs no attempt. The API does not set a session cookie or issue a refresh token. Sign in again after expiration.",
         "security": [],
         "requestBody": {
           "required": true,
           "content": { "application/json": {
             "schema": { "$ref": "#/components/schemas/LoginRequest" },
-            "example": { "email": "owner@example.test", "password": "your-seeded-password" }
+            "example": { "email": "owner@example.test", "password": "your-seeded-password", "totp": "123456" }
           } }
         },
         "responses": {
@@ -41,8 +41,9 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginResult" } } }
           },
           "400": { "$ref": "#/components/responses/InvalidInput" },
-          "401": { "$ref": "#/components/responses/InvalidCredentials" },
-          "403": { "$ref": "#/components/responses/Forbidden", "description": "The credentials are valid but the account is a member." },
+          "401": { "$ref": "#/components/responses/LoginUnauthorized" },
+          "403": { "$ref": "#/components/responses/LoginForbidden" },
+          "429": { "$ref": "#/components/responses/MfaLocked" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -777,6 +778,36 @@
         }
       }
     },
+    "/api/admin/users/{id}/mfa": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Stable user ID returned by the API.",
+          "schema": { "type": "string", "minLength": 1 }
+        }
+      ],
+      "delete": {
+        "operationId": "resetUserMfa",
+        "tags": ["Users"],
+        "summary": "Reset an account's second factor",
+        "description": "Removes the second factor, ends the account's browser sessions, sends back-channel logouts to clients that signed it in, and rejects its older administrative tokens. An owner can reset any other account; a community_admin only member accounts, and owner accounts do not exist for them. No one can reset their own. The operator recovers a sole owner with `pnpm owner:reset-mfa`. An account without a second factor is left unchanged.",
+        "responses": {
+          "204": {
+            "description": "The account has no second factor. No response body.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+              "X-Request-Id": { "$ref": "#/components/headers/RequestId" }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/ResetForbidden" },
+          "404": { "$ref": "#/components/responses/UserNotFound" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/api/admin/users/{id}/access": {
       "parameters": [
         {
@@ -825,7 +856,7 @@
     },
     "schemas": {
       "AuthEventCategory": { "type": "string", "enum": ["authentication", "access", "account", "client", "mfa"] },
-      "AuthEventType": { "type": "string", "enum": ["porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out", "access_granted", "access_revoked", "member_group_joined", "member_group_left", "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted"] },
+      "AuthEventType": { "type": "string", "enum": ["porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out", "access_granted", "access_revoked", "member_group_joined", "member_group_left", "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted", "mfa_enabled", "mfa_replaced", "mfa_disabled", "mfa_reset", "mfa_recovery_code_used", "mfa_recovery_codes_created", "mfa_failed", "mfa_locked"] },
       "AuthEventParty": {
         "type": "object", "required": ["id", "name"], "additionalProperties": false,
         "properties": {
@@ -884,8 +915,11 @@
         "additionalProperties": false,
         "properties": {
           "email": { "$ref": "#/components/schemas/Email" },
-          "password": { "type": "string", "format": "password", "minLength": 1, "maxLength": 128, "writeOnly": true }
-        }
+          "password": { "type": "string", "format": "password", "minLength": 1, "maxLength": 128, "writeOnly": true },
+          "totp": { "type": "string", "minLength": 1, "maxLength": 32, "writeOnly": true, "description": "The current six-digit code. Each code works once." },
+          "recoveryCode": { "type": "string", "minLength": 1, "maxLength": 32, "writeOnly": true, "description": "One of the unused recovery codes. Case, spaces, and dashes are ignored." }
+        },
+        "not": { "required": ["totp", "recoveryCode"] }
       },
       "LoginResult": {
         "type": "object",
@@ -920,15 +954,16 @@
       },
       "User": {
         "type": "object",
-        "required": ["id", "name", "email", "group"],
+        "required": ["id", "name", "email", "group", "mfaEnabled"],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string", "format": "uuid", "description": "Stable across email changes." },
           "name": { "$ref": "#/components/schemas/Name" },
           "email": { "$ref": "#/components/schemas/Email" },
-          "group": { "$ref": "#/components/schemas/Group" }
+          "group": { "$ref": "#/components/schemas/Group" },
+          "mfaEnabled": { "type": "boolean", "description": "Whether the account has a second factor." }
         },
-        "examples": [{ "id": "0cdf4bb4-580e-414d-a127-757ce2d65f6d", "name": "Example Member", "email": "member@example.test", "group": "member" }]
+        "examples": [{ "id": "0cdf4bb4-580e-414d-a127-757ce2d65f6d", "name": "Example Member", "email": "member@example.test", "group": "member", "mfaEnabled": false }]
       },
       "UserResult": {
         "type": "object", "required": ["user"], "additionalProperties": false,
@@ -1208,19 +1243,53 @@
           "example": { "error": { "code": "invalid_input", "message": "Invalid request body." } }
         } }
       },
-      "InvalidCredentials": {
-        "description": "Incorrect email or password (`invalid_credentials`).",
+      "LoginUnauthorized": {
+        "description": "Wrong email or password (`invalid_credentials`); correct password of an administrator and no second factor (`mfa_required`); or a wrong, expired, or already used code (`invalid_mfa_code`).",
         "headers": {
           "Cache-Control": { "$ref": "#/components/headers/NoStore" },
           "X-Request-Id": { "$ref": "#/components/headers/RequestId" }
         },
         "content": { "application/json": {
           "schema": { "$ref": "#/components/schemas/Error" },
-          "example": { "error": { "code": "invalid_credentials", "message": "Invalid credentials." } }
+          "examples": { "invalid_credentials": { "value": { "error": { "code": "invalid_credentials", "message": "Invalid credentials." } } }, "mfa_required": { "value": { "error": { "code": "mfa_required", "message": "Send the code from the authenticator app or a recovery code." } } }, "invalid_mfa_code": { "value": { "error": { "code": "invalid_mfa_code", "message": "The code is wrong, expired, or already used." } } } }
+        } }
+      },
+      "LoginForbidden": {
+        "description": "The password is correct but the account is a member (`forbidden`), or the administrator has not set up a second factor (`mfa_setup_required`).",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+          "X-Request-Id": { "$ref": "#/components/headers/RequestId" }
+        },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "examples": { "forbidden": { "value": { "error": { "code": "forbidden", "message": "Operation not allowed." } } }, "mfa_setup_required": { "value": { "error": { "code": "mfa_setup_required", "message": "Set up a second factor in the browser first." } } } }
+        } }
+      },
+      "MfaLocked": {
+        "description": "Too many wrong codes for this account (`mfa_locked`).",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+          "X-Request-Id": { "$ref": "#/components/headers/RequestId" },
+          "Retry-After": { "description": "Seconds until another code is accepted.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "examples": { "mfa_locked": { "value": { "error": { "code": "mfa_locked", "message": "Too many wrong codes. Try again later." } } } }
+        } }
+      },
+      "ResetForbidden": {
+        "description": "A member called the operation, a community_admin targeted another administrator (`forbidden`), or the caller targeted their own account (`self_mfa_reset`).",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/NoStore" },
+          "X-Request-Id": { "$ref": "#/components/headers/RequestId" }
+        },
+        "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Error" },
+          "examples": { "forbidden": { "value": { "error": { "code": "forbidden", "message": "Operation not allowed." } } }, "self_mfa_reset": { "value": { "error": { "code": "self_mfa_reset", "message": "You cannot reset your own second factor." } } } }
         } }
       },
       "Unauthorized": {
-        "description": "Missing, invalid, or expired Bearer token, or token for a deleted account (`unauthorized`).",
+        "description": "Missing, invalid, or expired Bearer token, a token for a deleted account, or one without the account's current second factor (`unauthorized`).",
         "headers": {
           "Cache-Control": { "$ref": "#/components/headers/NoStore" },
           "X-Request-Id": { "$ref": "#/components/headers/RequestId" },

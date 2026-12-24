@@ -12,7 +12,8 @@ import { clientRegistrationApi } from "../src/identity/http";
 import { createIdentity } from "../src/identity/service";
 import { getRuntime } from "../src/identity/runtime";
 import { createAccess } from "../src/access/service";
-import { authEvents } from "../src/identity/schema";
+import { authEvents, user } from "../src/identity/schema";
+import { adminLogin, currentCode, withSecondFactor } from "./mfa-support";
 import { eq } from "drizzle-orm";
 import { accessGrant, accessResource, memberGroup, memberGroupMembership, oauthClientAccessResource } from "../src/access/schema";
 import { oauthClient, session } from "../src/identity/federation-schema";
@@ -35,7 +36,7 @@ async function fixture(t: TestContext, send?: typeof fetch, mcpResource?: string
   await migrate(db, { migrationsFolder: "drizzle" });
   const identity = createIdentity(db, config, { onRemove: (tx, userId) => federation.prepareAccountRemoval(tx, userId) });
   await identity.seed(() => owner);
-  const ownerId = await identity.authenticate(`Bearer ${(await identity.login(owner.email, owner.password)).accessToken}`);
+  const ownerId = (await db.select({ id: user.id }).from(user).where(eq(user.email, owner.email)).get())!.id;
   const federation = createFederation(db, { ...config, mcp: mcpResource ? { resource: mcpResource } : undefined }, send);
   const input = {
     name: "Forum",
@@ -153,7 +154,7 @@ async function grant(db: Db, resourceId: string, target: { userId?: string; memb
 const verifier = "v".repeat(43);
 
 // One browser: it keeps the Porto session cookie between clients.
-function browser({ federation, input }: Fixture, email: string) {
+function browser({ db, federation, input }: Fixture, email: string) {
   let cookie = "";
   return {
     get cookie() {
@@ -170,6 +171,7 @@ function browser({ federation, input }: Fixture, email: string) {
       if (location.pathname === "/sso/sign-in") {
         response = (await federation.signIn(new Request(location, { method: "POST", headers: { origin: config.baseURL } }),
           { email, password: owner.password, oauth_query: location.search.slice(1) }))!;
+        response = await withSecondFactor(db, config, federation, email, response);
         cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
         location = new URL(response.headers.get("location")!, config.baseURL);
       }
@@ -270,7 +272,7 @@ test("registration links only existing application resources to clients with the
   const { db, federation, identity, input } = await fixture(t);
   await addResource(db, "forum");
   await addResource(db, "api", { type: "api", audience: "https://mcp.example.test/mcp" });
-  const { accessToken } = await identity.login(owner.email, owner.password);
+  const { accessToken } = await adminLogin(db, config, identity, owner.email, owner.password);
   const register = clientRegistrationApi(identity, federation);
   const send = (body: unknown) => register(new Request(`${config.baseURL}/api/admin/oidc/clients`, {
     method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
@@ -390,9 +392,9 @@ test("deleting an account notifies the linked clients it was signed in to", asyn
 });
 
 test("only current Porto administrators can register a confidential client", async (t) => {
-  const { federation, identity, ownerId, input } = await fixture(t);
+  const { db, federation, identity, ownerId, input } = await fixture(t);
   const admin = await identity.create(ownerId, { ...owner, email: "admin@example.test", group: "community_admin" });
-  const { accessToken } = await identity.login(admin.email, owner.password);
+  const { accessToken } = await adminLogin(db, config, identity, admin.email, owner.password);
   const register = clientRegistrationApi(identity, federation);
   const request = (token?: string, dbInput = input) => new Request(`${config.baseURL}/api/admin/oidc/clients`, {
     method: "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json" },
@@ -452,8 +454,7 @@ test("all groups reuse SSO, tokens validate, and sign-out is delivered and audit
     const signIn = (password: string) => federation.signIn(new Request(location, { method: "POST", headers: { origin: config.baseURL } }),
       { email: actor.email, password, oauth_query: location.search.slice(1) });
     if (actor.id === ownerId) assert.equal((await signIn("incorrect-password"))?.status, 401);
-    const login = await signIn(owner.password);
-    assert.ok(login);
+    const login = await withSecondFactor(db, config, federation, actor.email, (await signIn(owner.password))!);
     assert.equal(login.status, 302);
     const cookie = login.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
     assert.ok(cookie);
@@ -514,6 +515,7 @@ test("all groups reuse SSO, tokens validate, and sign-out is delivered and audit
     }));
     assert.deepEqual(notified.sort(), [first.client_id, second.client_id].sort());
   }
+  await adminLogin(db, config, identity, owner.email, owner.password);
   const events = await db.select().from(authEvents);
   assert.ok(events.some((event) => event.type === "admin_sign_in" && event.outcome === "success" && event.accountId === ownerId));
   assert.ok(events.some((event) => event.type === "porto_sign_in" && event.outcome === "failure" && event.accountId === ownerId));
@@ -536,9 +538,10 @@ test("the runtime exposes the access API", async (t) => {
       else process.env[name] = previous;
     });
   }
+  const totp = await currentCode(context.db, { secret: "a".repeat(64) }, owner.email);
   const runtime = await getRuntime();
   const login = await runtime.admin.login(new Request(`${config.baseURL}/api/admin/auth/login`, {
-    method: "POST", body: JSON.stringify({ email: owner.email, password: owner.password }),
+    method: "POST", body: JSON.stringify({ email: owner.email, password: owner.password, totp }),
   }));
   const { accessToken } = await login.json();
   const response = await runtime.access.listResources(new Request(`${config.baseURL}/api/admin/resources`, {

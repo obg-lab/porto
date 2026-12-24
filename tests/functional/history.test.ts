@@ -120,8 +120,8 @@ test("paging returns each event once, with equal timestamps and events added whi
   }
   const signOut = async (session: Browser) =>
     assert.equal((await session.send("/oauth/sign-out", { method: "POST", headers: { origin } })).status, 200);
-  // Porto records sign-outs to the second, so six quick ones share timestamps.
-  for (const session of sessions.slice(1)) await signOut(session);
+  // Porto records sign-outs to the second. At once, so that some share one however slow the machine is.
+  await Promise.all(sessions.slice(1).map(signOut));
 
   const before = await all({ userId: account.id });
   assert.equal(before.length, 11);

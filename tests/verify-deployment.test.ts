@@ -14,11 +14,13 @@ import {
   disposableAccount, exactlyOneSucceeded, isSignInRedirect, leaksTo, pkceChallenge,
   readCallback, readConfig, selectDisposable, verifyDeployment, verifyIdToken,
 } from "../scripts/verify-deployment.mjs";
+import { adminLogin, currentCode } from "./mfa-support";
 
 const env = {
   PORTO_VERIFY_TARGET_URL: "https://porto.example.test/",
   PORTO_OWNER_EMAIL: "owner@example.test",
   PORTO_OWNER_PASSWORD: "test-only-owner-password",
+  PORTO_VERIFY_OWNER_CODE: "123456",
   PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS: "https://forum.example.test/logout, https://other.example.test/logout",
 };
 
@@ -28,7 +30,7 @@ test("configuration comes from PORTO_ variables and names what is missing", () =
   assert.equal(config.logoutUrl, "https://forum.example.test/logout");
   assert.equal(config.client, undefined);
   assert.deepEqual(readConfig({ ...env, PORTO_VERIFY_CLIENT_ID: "id", PORTO_VERIFY_CLIENT_SECRET: "s" }).client, { client_id: "id", client_secret: "s" });
-  for (const name of ["PORTO_VERIFY_TARGET_URL", "PORTO_OWNER_EMAIL", "PORTO_OWNER_PASSWORD"]) {
+  for (const name of ["PORTO_VERIFY_TARGET_URL", "PORTO_OWNER_EMAIL", "PORTO_OWNER_PASSWORD", "PORTO_VERIFY_OWNER_CODE"]) {
     assert.throws(() => readConfig({ ...env, [name]: "" }), new RegExp(name));
   }
   assert.throws(() => readConfig({ ...env, PORTO_VERIFY_TARGET_URL: "http://porto.example.test" }), /HTTPS/);
@@ -112,7 +114,10 @@ async function deployment(t: TestContext) {
   const owner = { name: "Owner", email: env.PORTO_OWNER_EMAIL, password: env.PORTO_OWNER_PASSWORD };
   await identity.seed(() => owner);
   const api = adminApi(identity);
-  const config = readConfig({ ...env, PORTO_VERIFY_TARGET_URL: settings.baseURL });
+  const config = readConfig({
+    ...env, PORTO_VERIFY_TARGET_URL: settings.baseURL,
+    PORTO_VERIFY_OWNER_CODE: await currentCode(db, settings, owner.email),
+  });
   const federation = createFederation(db, { ...settings, logoutUrls: [config.logoutUrl!] }, async () => new Response(null, { status: 204 }));
   const register = clientRegistrationApi(identity, federation);
   const handle = async (input: string | URL | Request, init?: RequestInit) => {
@@ -120,17 +125,19 @@ async function deployment(t: TestContext) {
     const { pathname } = new URL(request.url);
     if (pathname === "/.well-known/openid-configuration") return federation.discovery(request);
     if (pathname.startsWith("/oauth/")) return federation.handle(request);
-    const [, , , resource, id] = pathname.split("/");
+    const [, , , resource, id, part] = pathname.split("/");
     if (resource === "auth") return api.login(request);
     if (resource === "oidc") return register(request);
     if (!id) return request.method === "GET" ? api.list(request) : api.create(request);
+    if (part === "mfa") return api.resetMfa(request, id);
     return { GET: api.get, PATCH: api.edit, DELETE: api.remove }[request.method as "GET"](request, id);
   };
   const emails = async () => {
-    const { accessToken } = await identity.login(owner.email, owner.password);
+    const { accessToken } = await adminLogin(db, settings, identity, owner.email, owner.password);
     return (await identity.list(await identity.authenticate(`Bearer ${accessToken}`), { limit: 100 })).users.map((user) => user.email);
   };
-  return { config, handle, emails, federation, db };
+  const ownerCode = () => currentCode(db, settings, owner.email);
+  return { config, handle, emails, ownerCode, federation, db };
 }
 
 test("the administrative checks pass against the real handlers and clean up", async (t) => {
@@ -142,7 +149,7 @@ test("the administrative checks pass against the real handlers and clean up", as
 });
 
 test("cleanup pages through the account list to find its disposable accounts", async (t) => {
-  const { config, handle, emails, db } = await deployment(t);
+  const { config, handle, emails, ownerCode, db } = await deployment(t);
   const at = new Date();
   // Sorted ahead of the disposable accounts, so those land on a later page.
   await db.insert(user).values(Array.from({ length: 101 }, (_, index) => ({
@@ -164,7 +171,7 @@ test("cleanup pages through the account list to find its disposable accounts", a
   do {
     const login = await handle(`${config.target}/api/admin/auth/login`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: config.email, password: config.password }),
+      body: JSON.stringify({ email: config.email, password: config.password, totp: await ownerCode() }),
     });
     const { accessToken } = await login.json();
     const page = await (await handle(`${config.target}/api/admin/users?limit=100${cursor ? `&cursor=${cursor}` : ""}`, {

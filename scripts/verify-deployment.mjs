@@ -1,7 +1,9 @@
-// Verifies a running Porto deployment against specs 001 and 002, using only its public HTTP interface.
+// Verifies a running Porto deployment against specs 001, 002, and 009, using only its public HTTP interface.
 // Usage:
 //   PORTO_VERIFY_TARGET_URL=https://porto.example.com node --env-file=.env scripts/verify-deployment.mjs
 // Also reads PORTO_OWNER_EMAIL, PORTO_OWNER_PASSWORD and PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS.
+// PORTO_VERIFY_OWNER_CODE is the owner's second factor: the current six-digit code from the authenticator
+// app, or a recovery code, which the run uses up. Set up the second factor in the browser first.
 // Optional:
 //   PORTO_VERIFY_PLAYWRIGHT_DIR  directory of an installed `playwright` package, for the browser sign-in.
 //   PORTO_VERIFY_CLIENT_ID and PORTO_VERIFY_CLIENT_SECRET  reuse a client; clients cannot be deleted.
@@ -34,6 +36,7 @@ export function readConfig(env) {
     target: url.origin,
     email: required("PORTO_OWNER_EMAIL").toLowerCase(),
     password: required("PORTO_OWNER_PASSWORD"),
+    ownerCode: required("PORTO_VERIFY_OWNER_CODE"),
     logoutUrl: env.PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS?.split(",").map((entry) => entry.trim()).find(Boolean),
     client: clientId && clientSecret ? { client_id: clientId, client_secret: clientSecret } : undefined,
   };
@@ -127,8 +130,9 @@ function createRun(config, send) {
         record("fail", `${name} did not finish`, error instanceof CheckError ? error.message : error?.name);
       }
     },
-    login(email, password) {
-      return api("POST", "/api/admin/auth/login", { body: { email, password } });
+    login(email, password, secondFactor) {
+      const factor = secondFactor && (/^\d{6}$/.test(secondFactor) ? { totp: secondFactor } : { recoveryCode: secondFactor });
+      return api("POST", "/api/admin/auth/login", { body: { email, password, ...factor } });
     },
     async create(token, group) {
       const account = disposableAccount(group);
@@ -141,7 +145,12 @@ function createRun(config, send) {
 }
 
 async function loginChecks(run, config) {
-  const login = await run.login(config.email, config.password);
+  const passwordOnly = await run.login(config.email, config.password);
+  // Stop here otherwise: a rejected password must not be sent again.
+  if (!run.check("The owner's password alone returns 401 mfa_required and no token",
+    passwordOnly.status === 401 && passwordOnly.data?.error?.code === "mfa_required" && !passwordOnly.data.accessToken,
+    `status ${passwordOnly.status}; 403 means the owner has not set up a second factor`)) return undefined;
+  const login = await run.login(config.email, config.password, config.ownerCode);
   if (!run.check("Owner login returns 200 with a Bearer token",
     login.status === 200 && login.data?.tokenType === "Bearer" && login.data.accessToken, `status ${login.status}`)) return undefined;
   const wrong = await run.login(config.email, random(24));
@@ -158,7 +167,7 @@ async function accountChecks(run, token) {
   const read = await run.api("GET", path, { token });
   run.check("Created account is readable with public fields only",
     read.status === 200 && read.data.user.email === account.email
-    && Object.keys(read.data.user).sort().join() === "email,group,id,name", `status ${read.status}`);
+    && Object.keys(read.data.user).sort().join() === "email,group,id,mfaEnabled,name", `status ${read.status}`);
   const name = `${disposableName} (patched)`;
   const patched = await run.api("PATCH", path, { token, body: { name } });
   run.check("Account update returns 200", patched.status === 200 && patched.data.user.name === name, `status ${patched.status}`);
@@ -185,32 +194,17 @@ async function authorizationChecks(run, config, token) {
 
   const admin = await run.create(token, "community_admin");
   const login = await run.login(admin.email, admin.password);
-  ensure(login.status === 200, `Community admin login returned ${login.status}.`);
-  const adminToken = login.data.accessToken;
-  const list = await run.api("GET", "/api/admin/users", { token: adminToken });
-  run.check("A community_admin lists accounts without owners",
-    list.status === 200 && !list.data.users.some((user) => user.group === "owner"), `status ${list.status}`);
-  const itself = await run.api("DELETE", `/api/admin/users/${encodeURIComponent(admin.id)}`, { token: adminToken });
-  run.check("Self-deletion returns 403", itself.status === 403, `status ${itself.status}`);
-
-  const demoted = await run.api("PATCH", `/api/admin/users/${encodeURIComponent(admin.id)}`, { token, body: { group: "member" } });
-  ensure(demoted.status === 200, `Demoting the disposable admin returned ${demoted.status}.`);
-  const next = await run.api("GET", "/api/admin/users", { token: adminToken });
-  run.check("A demoted community_admin gets 403 on the next request", next.status === 403, `status ${next.status}`);
+  run.check("An administrator without a second factor gets no admin token (403 mfa_setup_required)",
+    login.status === 403 && login.data?.error?.code === "mfa_setup_required" && !login.data.accessToken, `status ${login.status}`);
+  const reset = await run.api("DELETE", `/api/admin/users/${encodeURIComponent(member.id)}/mfa`, { token });
+  run.check("Resetting a member's second factor returns 204", reset.status === 204, `status ${reset.status}`);
   // The logout URL is not allowlisted, so no client can be created even if authorization were broken.
   const registration = {
     name: clientName, redirectUris: [redirectUri], allowedScopes: ["openid"],
     backchannelLogoutUri: "https://porto-deploy-check.invalid/logout",
   };
-  const refused = await run.api("POST", "/api/admin/oidc/clients", { token: adminToken, body: registration });
-  run.check("A demoted admin cannot register a client (403)", refused.status === 403, `status ${refused.status}`);
   const anonymous = await run.api("POST", "/api/admin/oidc/clients", { body: registration });
   run.check("Client registration without a token returns 401", anonymous.status === 401, `status ${anonymous.status}`);
-
-  const deleted = await run.api("DELETE", `/api/admin/users/${encodeURIComponent(admin.id)}`, { token });
-  ensure(deleted.status === 204, `Deleting the disposable admin returned ${deleted.status}.`);
-  const stale = await run.api("GET", "/api/admin/users", { token: adminToken });
-  run.check("A deleted account's token returns 401", stale.status === 401, `status ${stale.status}`);
 }
 
 async function registerClient(run, config, token) {
@@ -417,7 +411,8 @@ async function main() {
     console.log(`${status.toUpperCase()}  ${name}${detail ? ` (${detail})` : ""}`);
   }
   if (clientId) console.log(`Client used: ${clientId}`);
-  console.log("Not exercised: the last-owner rule (covered by local tests only).");
+  console.log("Not exercised: the last-owner rule, and demotion of a signed-in administrator, which needs a second");
+  console.log("factor set up in the browser. Local tests cover both.");
   if (results.some((result) => result.status === "fail")) process.exitCode = 1;
 }
 

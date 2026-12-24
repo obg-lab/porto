@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import {
-  api, createGrant, createResource, createUser, deleteGrant, expectStatus, origin, ownerCredentials, ownerToken,
+  api, createGrant, createResource, createUser, deleteGrant, expectStatus, origin, ownerToken,
   registerClient, setting,
 } from "../functional/support";
 import { freePort, launchChromium, signInThrough } from "./support";
@@ -129,8 +129,10 @@ function assertNoToken({ code, shown, stdout, stderr }: Awaited<ReturnType<typeo
 test("criterion 5: the MCP answers only an entitled account", async () => {
   const [owner, member] = await Promise.all([chromium.session(), chromium.session()]);
   const account = await createUser();
+  // Not the seeded owner: the other tests turn on its second factor, which has no screen yet.
+  const ungrantedOwner = await createUser("owner");
 
-  assertNoToken(await useMcp(owner, ownerCredentials()), "an owner without a grant");
+  assertNoToken(await useMcp(owner, ungrantedOwner), "an owner without a grant");
   assertNoToken(await useMcp(member, account), "a member without a grant");
 
   const grant = await createGrant(apiResource.id, { userId: account.id });

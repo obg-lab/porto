@@ -76,7 +76,7 @@ test("an administrator finds a client, changes its return URL, and signs in with
   const tokens = await exchange(client, authorization.code!, authorization.verifier, { redirect_uri: next });
   assert.equal(tokens.status, 200, tokens.body.error);
 
-  for (const invalid of [{}, { redirectUris: [] }, { backchannelLogoutUri: "https://other.example.test/logout" },
+  for (const invalid of [{}, { redirectUris: [] }, { redirectUris: ["abc"] }, { backchannelLogoutUri: "abc" }, { backchannelLogoutUri: "https://other.example.test/logout" },
     { allowedScopes: ["mcp:tools"] }, { client_id: "other" }]) {
     expectStatus(await as("PATCH", `/${client.id}`, invalid), 400, "invalid_input", JSON.stringify(invalid));
   }

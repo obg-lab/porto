@@ -47,3 +47,20 @@ test("the Bruno collection covers every documented administrative REST operation
   }));
   assert.deepEqual(requests.filter((item) => item.includes(" /api/admin/")).sort(), expected.sort());
 });
+
+test("Bruno login sends the second factor as a TOTP or a recovery code", async () => {
+  const source = await readFile("docs/bruno/01-admin-login.bru", "utf8");
+  const script = /script:pre-request \{\n([\s\S]*?)^\}/m.exec(source)![1];
+  const factorOf = (adminMfaCode: string) => {
+    let body: Record<string, string> = {};
+    const environment: Record<string, string> = { adminEmail: "a@example.test", adminPassword: "password", adminMfaCode };
+    runInNewContext(script, {
+      bru: { setVar() {}, getRequestVar() {}, getEnvVar: (key: string) => environment[key] },
+      req: { setBody: (value: Record<string, string>) => { body = value; } },
+    });
+    return { totp: body.totp, recoveryCode: body.recoveryCode };
+  };
+  assert.deepEqual(factorOf(" 012345 "), { totp: "012345", recoveryCode: undefined });
+  assert.deepEqual(factorOf("abcde-fghij"), { totp: undefined, recoveryCode: "abcde-fghij" });
+  assert.deepEqual(factorOf(""), { totp: undefined, recoveryCode: undefined });
+});

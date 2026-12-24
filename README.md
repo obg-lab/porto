@@ -10,7 +10,7 @@ Porto connects the tools you already run. It is not a forum, learning management
 
 ## Status
 
-The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. [Spec 003](docs/specs/003-mcp-oauth.md) adds OAuth authorization for an MCP server. Member access, invitations, multi-factor authentication, and the admin panel are specified but not implemented; see the [roadmap](docs/roadmap.md). Plans, automated billing, and advanced multi-tenancy are outside the MVP.
+The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. [Spec 003](docs/specs/003-mcp-oauth.md) adds OAuth authorization for an MCP server. [Spec 009](docs/specs/009-multi-factor-authentication.md) requires a second factor for administrators, and [Spec 008](docs/specs/008-admin-panel.md) adds the administration panel. Invitations, password recovery, and a page for members are specified but not implemented; see the [roadmap](docs/roadmap.md). Plans, automated billing, and advanced multi-tenancy are outside the MVP.
 
 The API uses Better Auth for credentials and Drizzle with libSQL for persistence. Azion is the first deployment target to validate; the instructions below run locally without a managed database account.
 
@@ -48,6 +48,26 @@ pnpm dev
 
 The seed creates the first `owner`. If an owner already exists, it does nothing and does not need the `PORTO_OWNER_*` settings. You can remove these settings from `.env` after bootstrap; doing so does not change the account's password.
 
+When upgrading, run `pnpm db:migrate` before starting the new version: it adds the tables of the second factor.
+
+### Administration panel
+
+Open `/admin` and sign in as an `owner` or `community_admin` to manage members, access, applications, and the history. Set `PORTO_COMMUNITY_NAME` to show your community's name there; it does not change anything else about access. [Spec 008](docs/specs/008-admin-panel.md) describes the panel.
+
+### Second factor
+
+Administrators need a second factor: a six-digit code from an authenticator app (TOTP), or one of ten single-use recovery codes. Members can use one too. Porto stores the secret encrypted and the recovery codes as keyed hashes, both derived from `PORTO_BETTER_AUTH_SECRET`. **Changing that secret makes every second factor unusable**; reset them afterwards.
+
+Setup happens in the browser after a password sign-in. Until it is done, an administrator can still sign in to connected applications, but cannot open the panel or use the administrative API. There is no setting that turns this off.
+
+An `owner` or `community_admin` can reset another account's second factor with `DELETE /api/admin/users/{id}/mfa` (a `community_admin` only for members). If the only owner loses the device and the recovery codes, run this with the same database settings and `PORTO_BETTER_AUTH_*` values as the app:
+
+```sh
+pnpm owner:reset-mfa --email owner@example.com
+```
+
+It accepts only owner accounts, ends their browser sessions, records the event, and leaves the password unchanged. The owner then signs in and sets up the second factor again.
+
 ### Connect an OIDC application
 
 To test resource-bound OAuth with FastMCP Edge, follow [Spec 003's local walkthrough](docs/specs/003-mcp-oauth.md#run-the-local-test).
@@ -63,10 +83,12 @@ For an interactive alternative, open the [Bruno collection](docs/bruno/README.md
 
 Replace the example credentials with the ones used in your seed. This example uses `curl` and `jq`.
 
+The account needs a [second factor](#second-factor). Send the current code as `totp`, or an unused recovery code as `recoveryCode`:
+
 ```sh
 TOKEN=$(curl --fail-with-body -sS http://localhost:3000/api/admin/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"owner@example.com","password":"YOUR_SEEDED_PASSWORD"}' \
+  -d '{"email":"owner@example.com","password":"YOUR_SEEDED_PASSWORD","totp":"123456"}' \
   | jq -er '.accessToken')
 
 curl --fail-with-body -sS http://localhost:3000/api/admin/users \
@@ -77,12 +99,13 @@ curl --fail-with-body -sS http://localhost:3000/api/admin/users \
 
 | Method and path | Input | Success |
 | --- | --- | --- |
-| `POST /api/admin/auth/login` | `email`, `password` | `200` with `accessToken`, `tokenType`, and `expiresIn` (seconds) |
+| `POST /api/admin/auth/login` | `email`, `password`, and `totp` or `recoveryCode` | `200` with `accessToken`, `tokenType`, and `expiresIn` (seconds) |
 | `GET /api/admin/users` | Optional filters, `limit` (default 50), and `cursor` | `200` with `users` and `nextCursor` |
 | `POST /api/admin/users` | `name`, `email`, `password` (12–128 characters), `group` | `201` with `user` |
 | `GET /api/admin/users/{id}` | — | `200` with `user` |
 | `PATCH /api/admin/users/{id}` | At least one of `name`, `email`, or `group` | `200` with `user` |
 | `DELETE /api/admin/users/{id}` | — | `204` |
+| `DELETE /api/admin/users/{id}/mfa` | — | `204` |
 
 Each user has one group: `owner`, `community_admin`, or `member`. Owners can create and manage other owners. Community admins can manage members and other community admins, but cannot view or manage owners or grant ownership. Members cannot use the admin API. No one may delete their own account, and an owner may only be edited, demoted, or deleted by another owner. At least one owner must remain.
 
@@ -92,9 +115,11 @@ See the [OpenAPI 3.1 reference](docs/openapi.json) for request and response sche
 
 Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. `pnpm test:functional` sends HTTP requests to a disposable Porto and needs `openssl`. `pnpm test:e2e` also needs Chromium (`pnpm exec playwright install chromium`), the Azion CLI, and a checkout of [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) with its dependencies installed, at `../fastmcp-oauth` or in `PORTO_MCP_POC_DIR`. Neither reads your `.env`. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
 
+`scripts/verify-deployment.mjs` checks a running deployment. It needs the owner's second factor already set up and `PORTO_VERIFY_OWNER_CODE` with a current code or an unused recovery code; see the top of the script for its other settings.
+
 ### Authentication history
 
-`GET /api/admin/auth-events` lists sign-ins, sign-outs, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
+`GET /api/admin/auth-events` lists sign-ins, sign-outs, second-factor events, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
 
 Events are kept for `PORTO_HISTORY_RETENTION_DAYS` days: 180 by default, from 30 to 730. Porto has no background worker, so **nothing is deleted until you run** the purge, for example once a day from your scheduler, with the same database settings as the app:
 

@@ -6,10 +6,13 @@ import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import type { Database, WriteTransaction } from "./database";
 import type { Group } from "./groups";
-import { account, user } from "./schema";
-import { entitlements } from "../access/entitlements";
+import { account, mfaSetup, user } from "./schema";
+import { session as sessions } from "./federation-schema";
+import { createFactors, type Proof, recordMfaEvent, type Source } from "../mfa/factors";
+import { directGrantUserIds, entitledUserIds, entitlements } from "../access/entitlements";
 import { memberGroupMembership } from "../access/schema";
 import { recordAuthEvent } from "./audit";
+import { decodeCursor, encodeCursor } from "../cursor";
 import { betterAuthLogger, errorDetails, log } from "../logging";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -17,37 +20,42 @@ export type AuthConfig = { baseURL: string; secret: string; ttl: number };
 type Credentials = { name: string; email: string; password: string };
 type DbReader = Database | WriteTransaction;
 const audience = "porto-admin";
-const publicFields = { id: user.id, name: user.name, email: user.email, group: user.group };
+// Written out: in RETURNING, an unqualified `id` would name a column of the subquery's table.
+const mfaEnabled = sql<boolean>`exists (select 1 from "mfa_factor" where "mfa_factor"."user_id" = "user"."id")`.mapWith(Boolean);
+const publicFields = { id: user.id, name: user.name, email: user.email, group: user.group, mfaEnabled };
 const cursorValue = z.tuple([z.string(), z.string()]);
 
 export type UserFilters = {
   q?: string; group?: Group; memberGroupId?: string; resourceId?: string; limit?: number; cursor?: string;
+  // Used by the panel only; the REST list does not accept them.
+  access?: "none"; directResourceId?: string;
 };
 // Runs before an account is deleted and returns the work to do once the deletion is committed.
 type RemovalHook = (tx: WriteTransaction, userId: string) => Promise<() => Promise<void>>;
 
-const encodeCursor = ({ email, id }: { email: string; id: string }) =>
-  Buffer.from(JSON.stringify([email, id])).toString("base64url");
-
-function decodeCursor(cursor: string) {
+function readCursor(cursor: string) {
   try {
-    return cursorValue.parse(JSON.parse(Buffer.from(cursor, "base64url").toString()));
+    return cursorValue.parse(decodeCursor(cursor));
   } catch {
     throw new IdentityError(400, "invalid_input", "Invalid cursor.");
   }
 }
+
+// Ends the account's browser sessions and returns how to tell the connected clients, once committed.
+type SessionEndHook = RemovalHook;
 
 // LIKE, with the wildcards in the search text matched literally.
 const contains = (column: typeof user.name | typeof user.email, text: string) =>
   sql`${column} like ${`%${text.replace(/[\\%_]/g, "\\$&")}%`} escape '\\'`;
 
 export class IdentityError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly headers?: Record<string, string>) {
     super(message);
   }
 }
 
 const invalidCredentials = () => new IdentityError(401, "invalid_credentials", "Invalid credentials.");
+const mfaSetupRequired = () => new IdentityError(403, "mfa_setup_required", "Set up a second factor in the browser first.");
 const unauthorized = () => new IdentityError(401, "unauthorized", "A valid Bearer token is required.");
 const forbidden = () => new IdentityError(403, "forbidden", "Operation not allowed.");
 const notFound = () => new IdentityError(404, "user_not_found", "User not found.");
@@ -99,7 +107,27 @@ async function protectLastOwner(tx: WriteTransaction, id: string) {
   if (!remaining) throw new IdentityError(409, "last_owner", "At least one owner must remain.");
 }
 
-export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemove?: RemovalHook } = {}) {
+export function createIdentity(
+  db: Database, config: AuthConfig, hooks: { onRemove?: RemovalHook; onSessionEnd?: SessionEndHook } = {},
+) {
+  const factors = createFactors(db, config.secret);
+  const endSessions: SessionEndHook = hooks.onSessionEnd ?? (async (tx, userId) => {
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    return async () => {};
+  });
+
+  // Removes the second factor with all its effects. Without one, only a setup in progress is dropped.
+  async function dropSecondFactor(tx: WriteTransaction, userId: string, by: { actorId?: string; source: Source; details?: Record<string, string> }) {
+    if (!(await factors.enabled(tx, userId))) {
+      await tx.delete(mfaSetup).where(eq(mfaSetup.userId, userId));
+      return undefined;
+    }
+    const afterCommit = await endSessions(tx, userId);
+    await factors.clear(tx, userId);
+    await recordMfaEvent(tx, "mfa_reset", { accountId: userId, ...by });
+    return afterCommit;
+  }
+
   const auth = betterAuth({
     baseURL: config.baseURL,
     secret: config.secret,
@@ -111,6 +139,22 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
     },
   });
   const key = new TextEncoder().encode(config.secret);
+
+  // The administrative API checks the password itself, so it applies the second factor rules too.
+  async function secondFactor(userId: string, proof: Proof) {
+    if (!(await factors.enabled(db, userId))) throw mfaSetupRequired();
+    if (proof.code === undefined && proof.recoveryCode === undefined) {
+      throw new IdentityError(401, "mfa_required", "Send the code from the authenticator app or a recovery code.");
+    }
+    const result = await factors.verify(userId, proof, "admin_api");
+    if (result.status === "ok") return result.factorId;
+    if (result.status === "locked") {
+      throw new IdentityError(429, "mfa_locked", "Too many wrong codes. Try again later.",
+        { "Retry-After": String(result.retryAfterSeconds) });
+    }
+    if (result.status === "not_enabled") throw mfaSetupRequired();
+    throw new IdentityError(401, "invalid_mfa_code", "The code is wrong, expired, or already used.");
+  }
 
   return {
     async seed(loadCredentials: () => Credentials) {
@@ -131,7 +175,7 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
     },
 
     // Use Better Auth's credential store and password verifier, not its session endpoints.
-    async login(email: string, password: string) {
+    async login(email: string, password: string, proof: Proof = {}) {
       log("debug", "auth.admin_credentials_check");
       const context = await auth.$context;
       const record = await context.internalAdapter.findUserByEmail(email, { includeAccounts: true });
@@ -141,6 +185,7 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
       });
       const audit = (outcome: "success" | "failure") =>
         recordAuthEvent(db, { type: "admin_sign_in", source: "admin_api", outcome, accountId: record?.user.id });
+      let factorId: string;
       try {
         if (!record || !hash) {
           await context.password.hash(password);
@@ -156,6 +201,7 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
           throw invalidCredentials();
         }
         await actorGroup(db, record.user.id);
+        factorId = await secondFactor(record.user.id, proof);
       } catch (error) {
         if (error instanceof IdentityError) {
           try {
@@ -170,7 +216,8 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
         throw error;
       }
 
-      const accessToken = await new SignJWT({})
+      // The claim names the factor, so a reset rejects the tokens issued before it.
+      const accessToken = await new SignJWT({ mfa: factorId })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setSubject(record.user.id)
         .setIssuer(config.baseURL)
@@ -192,26 +239,64 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
       log("debug", "auth.admin_token_check");
       const token = authorization?.match(/^Bearer (\S+)$/i)?.[1];
       if (!token) throw unauthorized();
+      let subject: string | undefined;
+      let factor: unknown;
       try {
         const { payload } = await jwtVerify(token, key, {
           algorithms: ["HS256"], typ: "JWT", issuer: config.baseURL, audience,
           requiredClaims: ["sub", "iat", "exp"],
         });
-        if (payload.sub) {
-          log("debug", "auth.admin_token_verified");
-          return payload.sub;
-        }
+        subject = payload.sub;
+        factor = payload.mfa;
       } catch {
         log("debug", "auth.admin_token_rejected", { reason: "invalid_token" });
         throw unauthorized();
       }
-      log("debug", "auth.admin_token_rejected", { reason: "missing_subject" });
-      throw unauthorized();
+      if (!subject) {
+        log("debug", "auth.admin_token_rejected", { reason: "missing_subject" });
+        throw unauthorized();
+      }
+      if (typeof factor !== "string" || (await factors.enabled(db, subject))?.id !== factor) {
+        log("debug", "auth.admin_token_rejected", { reason: "second_factor" });
+        throw unauthorized();
+      }
+      log("debug", "auth.admin_token_verified");
+      return subject;
     },
 
-    async list(actorId: string, { q, group, memberGroupId, resourceId, limit = 50, cursor }: UserFilters = {}) {
+    /** Spec 009 reset: an owner for any other account, a community_admin only for members. */
+    async resetMfa(actorId: string, targetId: string) {
+      const afterCommit = await db.transaction(async (tx) => {
+        const group = await actorGroup(tx, actorId);
+        if (actorId === targetId) {
+          throw new IdentityError(403, "self_mfa_reset", "You cannot reset your own second factor.");
+        }
+        const target = await targetUser(tx, targetId);
+        if (group !== "owner" && target.group === "owner") throw notFound();
+        if (group !== "owner" && target.group !== "member") throw forbidden();
+        return dropSecondFactor(tx, targetId, { actorId, source: "admin_api" });
+      }, { behavior: "immediate" });
+      log("info", "auth.admin_mfa_reset");
+      await afterCommit?.();
+    },
+
+    /** For an owner who lost the device and the recovery codes. The caller has database access. */
+    async resetOwnerMfa(email: string) {
+      const { result, afterCommit } = await db.transaction(async (tx) => {
+        const owner = await tx.select({ id: user.id }).from(user)
+          .where(and(eq(user.email, email.trim().toLowerCase()), eq(user.group, "owner"))).get();
+        if (!owner) return { result: "not_an_owner" as const };
+        const afterCommit = await dropSecondFactor(tx, owner.id, { source: "admin_api", details: { via: "operator" } });
+        return { result: afterCommit ? "reset" as const : "not_enabled" as const, afterCommit };
+      }, { behavior: "immediate" });
+      await afterCommit?.();
+      return result;
+    },
+
+    async list(actorId: string, filters: UserFilters = {}) {
+      const { q, group, memberGroupId, resourceId, access, directResourceId, limit = 50, cursor } = filters;
       const actor = await actorGroup(db, actorId);
-      const after = cursor === undefined ? undefined : decodeCursor(cursor);
+      const after = cursor === undefined ? undefined : readCursor(cursor);
       const entitled = resourceId === undefined ? undefined
         : (await entitlements(db, { resourceId })).map((entry) => entry.userId);
       const rows = await db.select(publicFields).from(user).where(and(
@@ -222,11 +307,13 @@ export function createIdentity(db: Database, config: AuthConfig, hooks: { onRemo
           .from(memberGroupMembership).where(eq(memberGroupMembership.memberGroupId, memberGroupId))})`,
         // One bound value, however many accounts are entitled.
         entitled ? sql`${user.id} in (select value from json_each(${JSON.stringify(entitled)}))` : undefined,
+        access === "none" ? sql`${user.id} not in ${entitledUserIds}` : undefined,
+        directResourceId === undefined ? undefined : sql`${user.id} in ${directGrantUserIds(directResourceId)}`,
         after ? or(gt(user.email, after[0]), and(eq(user.email, after[0]), gt(user.id, after[1]))) : undefined,
       )).orderBy(asc(user.email), asc(user.id)).limit(limit + 1);
       const users = rows.slice(0, limit);
       log("debug", "auth.admin_users_listed", { count: users.length });
-      return { users, nextCursor: rows.length > limit ? encodeCursor(users[users.length - 1]) : null };
+      return { users, nextCursor: rows.length > limit ? encodeCursor([users[users.length - 1].email, users[users.length - 1].id]) : null };
     },
 
     async get(actorId: string, targetId: string) {

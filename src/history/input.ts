@@ -1,4 +1,5 @@
 import { z } from "zod";
+import * as cursor from "../cursor";
 import { authEvents } from "../identity/schema";
 
 export type EventType = typeof authEvents.$inferSelect["type"];
@@ -22,6 +23,14 @@ const categoryByType: Record<EventType, Category> = {
   client_enabled: "client",
   client_secret_replaced: "client",
   client_deleted: "client",
+  mfa_enabled: "mfa",
+  mfa_replaced: "mfa",
+  mfa_disabled: "mfa",
+  mfa_reset: "mfa",
+  mfa_recovery_code_used: "mfa",
+  mfa_recovery_codes_created: "mfa",
+  mfa_failed: "mfa",
+  mfa_locked: "mfa",
 };
 
 export const categoryOf = (type: EventType) => categoryByType[type];
@@ -48,11 +57,11 @@ export const historyFilter = z.strictObject({
 const cursorValue = z.tuple([z.int(), z.string().regex(/^[\w-]{43}$/)]);
 
 export const encodeCursor = ({ occurredAt, id }: { occurredAt: Date; id: string }) =>
-  Buffer.from(JSON.stringify([occurredAt.getTime(), id])).toString("base64url");
+  cursor.encodeCursor([occurredAt.getTime(), id]);
 
-export function decodeCursor(cursor: string) {
+export function decodeCursor(text: string) {
   try {
-    return cursorValue.parse(JSON.parse(Buffer.from(cursor, "base64url").toString()));
+    return cursorValue.parse(cursor.decodeCursor(text));
   } catch {
     return undefined;
   }

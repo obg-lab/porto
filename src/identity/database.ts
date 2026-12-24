@@ -9,7 +9,9 @@ const options = { jit: false, paramsInErrors: false, logger: drizzleLogger };
 export async function openLocalDatabase(url: string) {
   const local = await import("drizzle-orm/libsql/sqlite3");
   log("debug", "database.driver_selected", { driver: "local_libsql" });
-  const db = local.drizzle({ connection: { url }, ...options });
+  // Writes of this process are queued below. The timeout is for another process on the same file, such as
+  // `pnpm owner:reset-mfa` or the history purge while Porto runs.
+  const db = local.drizzle({ connection: { url, timeout: 5000 }, ...options });
   queueLocalWrites(db.$client, url);
   return db;
 }

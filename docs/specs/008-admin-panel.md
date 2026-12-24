@@ -1,6 +1,6 @@
 # Spec 008 — Administration panel
 
-**Status:** Approved on 2026-12-23. Not implemented. Compared with the Figma administration frames on 2026-12-23; see [Prototype differences](#prototype-differences).
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, except invitations and the link to the member area, which wait for [Spec 005](005-member-accounts.md). End-to-end tests in Chromium cover criterion 1 on an empty installation, at 1440 px and again at 360 px with only the keyboard, and automated accessibility checks on each screen. Page hydration and the lists' second pages were also checked on `azion dev`. Not deployed, and not verified with a screen reader, other browsers, or remote Turso. Compared with the Figma administration frames on 2026-12-23; see [Prototype differences](#prototype-differences).
 
 An owner runs their community without using an API client. This spec defines screens and browser access. Business rules stay in the specs it links to.
 
@@ -100,6 +100,16 @@ Use the frames for layout, tone, and components. This spec decides content and b
 - **"Abrir área do membro"** links to `/account` when Spec 005 is implemented. Until then, omit it.
 - **No frames exist** for Aplicativos, Histórico, adding a person, managing member groups, the second factor, or access denied. Design them with the `impeccable` skill, from the same components, before building each one.
 - **Visual reference:** Manrope for headings, Inter for text, `#123D43` as the main color, `#D9F58D` as the accent, and `#F6F5EF` as the background. Labels in the frames are small; check their size and contrast against WCAG AA rather than copying them.
+
+## Implementation decisions
+
+- **Visão geral** shows the setup steps until all four are done, and accounts without access only after that. "Dar acesso a um recurso" is done when some account has access, not when a grant exists. The count of accounts without access includes administrators.
+- The member list also filters by "Concessão manual de" and "Acesso", because the counts link to those lists. The REST API does not accept these two filters.
+- Linking a resource to an application has no review; unlinking one does, and lists up to 100 people. A `community_admin` is told that owners may be affected, not who they are.
+- Administrators see the sign-out addresses that the operator allowed. Addresses with credentials or a query are hidden.
+- "Last sign-in" is limited to the events that administrator can see and to the retention period.
+- A destination with percent-encoded characters in its path is rejected, not repaired.
+- Panel elements keep a keyed `Fragment` around streamed content. Without it, the React version in Next 16.0.10 sometimes rebuilt the whole page while loading; `tests/e2e/admin-streaming.test.ts` reproduces this.
 
 ## States
 

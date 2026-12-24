@@ -13,6 +13,8 @@ export const session = sqliteTable("session", {
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  // When this session completed the second factor. Better Auth does not know the column.
+  mfaVerifiedAt: timestamp("mfa_verified_at"),
 }, (t) => [
   index("session_user_id_idx").on(t.userId),
 ]);

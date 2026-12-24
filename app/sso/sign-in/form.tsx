@@ -8,11 +8,14 @@ import { useActionState } from "react";
 import { signIn } from "./actions";
 import styles from "./sign-in.module.css";
 
-export function SignInForm({ query }: { query: string }) {
+/** Signs in for an application (`query`) or directly to a path inside Porto (`returnTo`). */
+export function SignInForm({ query, returnTo }: { query?: string; returnTo?: string }) {
   const [state, submit, pending] = useActionState(signIn, { error: "" });
   return (
     <form action={submit} className={styles.form}>
-      <input type="hidden" name="oauth_query" value={query} />
+      {returnTo
+        ? <input type="hidden" name="return_to" value={returnTo} />
+        : <input type="hidden" name="oauth_query" value={query} />}
       <Field name="email" className={styles.field}>
         <FieldLabel>E-mail</FieldLabel>
         <Input className={styles.control} type="email" autoComplete="username" maxLength={254} required />

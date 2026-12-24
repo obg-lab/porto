@@ -45,6 +45,8 @@ export const authEvents = sqliteTable("auth_events", {
       "porto_sign_in", "federated_sign_in", "admin_sign_in", "porto_sign_out", "client_sign_out",
       "access_granted", "access_revoked", "member_group_joined", "member_group_left",
       "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted",
+      "mfa_enabled", "mfa_replaced", "mfa_disabled", "mfa_reset",
+      "mfa_recovery_code_used", "mfa_recovery_codes_created", "mfa_failed", "mfa_locked",
     ],
   }).notNull(),
   source: text("source", { enum: ["sso", "admin_api"] }).notNull(),
@@ -65,4 +67,60 @@ export const authEvents = sqliteTable("auth_events", {
   index("auth_events_actor_idx").on(table.actorId, table.occurredAt, table.id),
   index("auth_events_client_idx").on(table.clientId, table.occurredAt, table.id),
   index("auth_events_type_idx").on(table.type, table.occurredAt, table.id),
+]);
+
+const owner = () => text("user_id").notNull().references(() => user.id, { onDelete: "cascade" });
+
+// Spec 009. One row for each account with a second factor. A replacement keeps `id`; a new enrollment
+// after a removal or reset gets another, which rejects the administrative tokens issued before.
+export const mfaFactor = sqliteTable("mfa_factor", {
+  userId: owner().primaryKey(),
+  id: text("id").notNull(),
+  secret: text("secret").notNull(),
+  lastUsedStep: integer("last_used_step").notNull(),
+  createdAt: timestamp("created_at").notNull(),
+});
+
+// A secret that waits for its first code, bound to the browser session that asked for it.
+export const mfaSetup = sqliteTable("mfa_setup", {
+  userId: owner().primaryKey(),
+  sessionId: text("session_id").notNull(),
+  secret: text("secret").notNull(),
+  replaces: integer("replaces", { mode: "boolean" }).notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+});
+
+export const mfaRecoveryCode = sqliteTable("mfa_recovery_code", {
+  id: text("id").primaryKey(),
+  userId: owner(),
+  hash: text("hash").notNull(),
+}, (table) => [
+  uniqueIndex("mfa_recovery_code_unique").on(table.userId, table.hash),
+]);
+
+// Wrong codes of the last 15 minutes and the block they cause, shared by every instance.
+export const mfaFailure = sqliteTable("mfa_failure", {
+  id: text("id").primaryKey(),
+  userId: owner(),
+  occurredAt: timestamp("occurred_at").notNull(),
+}, (table) => [
+  index("mfa_failure_user_idx").on(table.userId, table.occurredAt),
+]);
+
+export const mfaLock = sqliteTable("mfa_lock", {
+  userId: owner().primaryKey(),
+  lockedUntil: timestamp("locked_until").notNull(),
+});
+
+// A sign-in whose password was accepted and whose second factor is pending. It is not a session.
+export const mfaChallenge = sqliteTable("mfa_challenge", {
+  // The hash of the token in the browser cookie.
+  id: text("id").primaryKey(),
+  userId: owner(),
+  expiresAt: timestamp("expires_at").notNull(),
+  failures: integer("failures").notNull().default(0),
+  oauthQuery: text("oauth_query"),
+  returnTo: text("return_to"),
+}, (table) => [
+  index("mfa_challenge_user_idx").on(table.userId),
 ]);

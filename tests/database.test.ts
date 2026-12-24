@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -8,6 +10,7 @@ import { test } from "node:test";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { eq, sql } from "drizzle-orm";
 import { openDatabase, openLocalDatabase } from "../src/identity/database";
+import { queueLocalWrites } from "../src/identity/local-writes";
 import { user } from "../src/identity/schema";
 
 test("Drizzle's Turso serverless adapter sends the database token without loading native libSQL", async (t) => {
@@ -157,4 +160,55 @@ test("local writes wait for another connection's transaction without blocking it
   ]);
   assert.equal((await second.all(sql`select id from entry`)).length, 3);
   await assert.rejects(async () => second.run(sql`insert into entry values (3)`), "other errors are not retried");
+});
+
+test("local writes wait for another process that holds the database, such as the operator command", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "porto-process-"));
+  const url = `file:${join(directory, "test.db")}`;
+  const db = await openLocalDatabase(url);
+  t.after(async () => {
+    db.$client.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await db.run(sql`create table entry (id integer primary key)`);
+  const holder = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { createClient } from "@libsql/client";
+    const transaction = await createClient({ url: ${JSON.stringify(url)} }).transaction("write");
+    console.log("held");
+    setTimeout(() => transaction.commit(), 300);
+  `], { stdio: ["ignore", "pipe", "inherit"] });
+  const exited = once(holder, "exit");
+  await Promise.race([once(holder.stdout, "data"), exited.then(([code]) => assert.fail(`the other process ended: ${code}`))]);
+  await db.transaction(async (tx) => { await tx.run(sql`insert into entry values (1)`); }, { behavior: "immediate" });
+  assert.equal((await db.all(sql`select id from entry`)).length, 1);
+  await exited;
+});
+
+// Next loads the database module once for route handlers and again for Server Actions.
+test("two copies of the module in one process share the write queue", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "porto-copies-"));
+  const url = `file:${join(directory, "test.db")}`;
+  const first = await openLocalDatabase(url);
+  const require = createRequire(resolve("package.json"));
+  delete require.cache[require.resolve("./src/identity/local-writes")];
+  const copy = require("./src/identity/local-writes") as typeof import("../src/identity/local-writes");
+  // Imported here: a static import would load native libSQL before the remote adapter test.
+  const { createClient } = await import("@libsql/client");
+  const second = createClient({ url });
+  assert.notEqual(copy.queueLocalWrites, queueLocalWrites, "another copy of the module");
+  copy.queueLocalWrites(second, url);
+  t.after(async () => {
+    first.$client.close();
+    second.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await first.run(sql`create table entry (id integer primary key)`);
+  await Promise.all([
+    first.transaction(async (tx) => {
+      await tx.run(sql`insert into entry values (1)`);
+      await new Promise((done) => setTimeout(done, 150));
+    }, { behavior: "immediate" }),
+    second.execute("insert into entry values (2)"),
+  ]);
+  assert.equal((await second.execute("select id from entry")).rows.length, 2);
 });

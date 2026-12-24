@@ -137,8 +137,17 @@ export async function startPorto(options: { mcpResource?: string } = {}) {
 
     return {
       stop,
+      /** Copies the server log and Next's route table out of the disposable directory. */
+      async keepEvidence() {
+        const kept = await mkdtemp(join(tmpdir(), "porto-functional-failure-"));
+        await cp(logFile, join(kept, "porto.log"));
+        await cp(join(dir, ".next/dev/server/app-paths-manifest.json"), join(kept, "routes.json")).catch(() => {});
+        return kept;
+      },
       testEnvironment: {
         PORTO_TEST_ORIGIN: origin,
+        // For mfa-support.ts, which sets up second factors with Porto's domain functions.
+        PORTO_TEST_AUTH_SECRET: env.PORTO_BETTER_AUTH_SECRET!,
         PORTO_TEST_OWNER_EMAIL: owner.email,
         PORTO_TEST_OWNER_PASSWORD: owner.password,
         PORTO_TEST_MCP_RESOURCE_URL: resource,

@@ -48,7 +48,7 @@ export function endpoint<Args extends unknown[]>(run: (...args: Args) => Promise
         log("debug", "request.rejected", { reason: error.code, status: error.status });
         return Response.json({ error: { code: error.code, message: error.message } }, {
           status: error.status,
-          headers: error.code === "unauthorized" ? { ...headers, "WWW-Authenticate": "Bearer" } : headers,
+          headers: { ...headers, ...error.headers, ...(error.code === "unauthorized" ? { "WWW-Authenticate": "Bearer" } : {}) },
         });
       }
       log("error", "admin.unexpected_error", { category: errorCategory(error), error: errorDetails(error) });

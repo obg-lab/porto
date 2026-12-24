@@ -25,6 +25,15 @@ const detailsByType: Record<EventType, z.ZodType<Record<string, string | undefin
   client_enabled: none,
   client_secret_replaced: none,
   client_deleted: none,
+  mfa_enabled: none,
+  mfa_replaced: none,
+  mfa_disabled: none,
+  // Set when the operator command reset an owner, which has no actor.
+  mfa_reset: z.object({ via: z.literal("operator").optional().catch(undefined) }),
+  mfa_recovery_code_used: none,
+  mfa_recovery_codes_created: none,
+  mfa_failed: none,
+  mfa_locked: none,
 };
 
 export function eventDetails(type: EventType, stored: unknown) {

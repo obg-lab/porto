@@ -1,6 +1,6 @@
 # Spec 005 — Member accounts
 
-**Status:** Approved on 2026-12-23. Not implemented. Depends on [ADR 002](../adr/002-transactional-email.md).
+**Status:** Approved on 2026-12-23. In progress: the email module exists (`src/email`); nothing uses it yet. Depends on [ADR 002](../adr/002-transactional-email.md).
 
 A person joins by invitation, chooses their own password, and can recover the account without help from an administrator.
 

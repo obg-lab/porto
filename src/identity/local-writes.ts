@@ -1,7 +1,9 @@
 import type { Client } from "@libsql/client";
 
-// The end of the last queued write for each local database file.
-const queues = new Map<string, Promise<void>>();
+// The end of the last queued write for each local database file. Kept on the global object because Next can
+// load this module more than once in a process, once for route handlers and once for Server Actions.
+const shared = globalThis as { portoLocalWrites?: Map<string, Promise<void>> };
+const queues = shared.portoLocalWrites ??= new Map<string, Promise<void>>();
 const maxWait = 5000;
 
 /** Waits for earlier writes to this file. Call the result when the write ends. */

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { homedir, tmpdir } from "node:os";
@@ -220,13 +220,40 @@ const deliveryLogs = (logs) => logs.flatMap((line) => {
 
 const passed = (message) => console.log(`ok - ${message}`);
 
+// The second factor is set up in the browser, which has no screen for this run to use. Turn it on for the
+// disposable owner with Porto's domain functions and keep one recovery code. It is never printed.
+async function enrollOwner(checkout, env, tsx) {
+  const script = `
+    import { openDatabase } from "./src/identity/database";
+    import { user } from "./src/identity/schema";
+    import { createFactors } from "./src/mfa/factors";
+    async function main() {
+      const db = await openDatabase({ url: process.env.PORTO_DATABASE_URL! });
+      const { id } = (await db.select({ id: user.id }).from(user).get())!;
+      const { recoveryCodes } = await createFactors(db, process.env.PORTO_BETTER_AUTH_SECRET!).enroll(id);
+      process.stdout.write("code:" + recoveryCodes[0]);
+    }
+    main();`;
+  await writeFile(join(checkout, "enroll.ts"), script);
+  const { stdout } = await run(tsx, ["enroll.ts"], { cwd: checkout, env: { ...env, PORTO_LOG_LEVEL: "error" } });
+  await rm(join(checkout, "enroll.ts"));
+  return stdout.slice(stdout.lastIndexOf("code:") + 5);
+}
+
 async function scenarios({ issuer, metadata, owner, apps, database }) {
   const login = await fetch(`${issuer}/api/admin/auth/login`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: owner.email, password: owner.password }), signal: AbortSignal.timeout(90_000),
+    body: JSON.stringify({ email: owner.email, password: owner.password, recoveryCode: owner.recoveryCode }), signal: AbortSignal.timeout(90_000),
   });
-  assert.equal(login.status, 200, "administrative sign-in failed");
+  assert.equal(login.status, 200, `administrative sign-in failed: ${(await login.clone().json().catch(() => undefined))?.error?.code ?? "no error code"}`);
   const { accessToken } = await login.json();
+  // The browser signs in as a member, who needs no second factor.
+  const member = { name: "Test Member", email: "member@example.test", password: random(), group: "member" };
+  const created = await fetch(`${issuer}/api/admin/users`, {
+    method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify(member), signal: AbortSignal.timeout(90_000),
+  });
+  assert.equal(created.status, 201, "creating the member failed");
   const keys = createRemoteJWKSet(new URL(metadata.jwks_uri));
   for (const app of apps) {
     const response = await fetch(`${issuer}/api/admin/oidc/clients`, {
@@ -245,8 +272,8 @@ async function scenarios({ issuer, metadata, owner, apps, database }) {
   const events = async () => (await database.execute("select type, outcome, client_id, session_id from auth_events")).rows;
   const describe = (rows) => rows.map((row) => `${row.type}:${row.outcome}`).sort();
 
-  const first = browser(issuer, owner);
-  const second = browser(issuer, owner);
+  const first = browser(issuer, member);
+  const second = browser(issuer, member);
   const forumSession = await first.signInTo(forum, { tryWrongPassword: true });
   const courseSession = await first.signInTo(course);
   assert.deepEqual([forumSession.prompted, courseSession.prompted], [true, false]);
@@ -290,7 +317,7 @@ async function scenarios({ issuer, metadata, owner, apps, database }) {
   forum.answers.length = 0;
   passed("replaying a delivered logout token is answered with 400");
 
-  const third = browser(issuer, owner);
+  const third = browser(issuer, member);
   const failing = [];
   for (const app of [forum, broken, slow, distrusted]) failing.push(await third.signInTo(app));
   const failingBefore = await third.cookieSnapshot();
@@ -363,6 +390,7 @@ async function endToEnd(runtime) {
     };
     const tsx = join(checkout, "node_modules/.bin/tsx");
     for (const command of ["migrate", "seed"]) await run(tsx, ["scripts/database.ts", command], { cwd: checkout, env });
+    owner.recoveryCode = await enrollOwner(checkout, env, tsx);
     if (runtime === "azion") {
       // An empty home directory: the CLI finds no token, so neither command can reach the Azion account.
       const cli = { ...env, HOME: join(work, "home"), npm_config_cache: join(homedir(), ".npm") };

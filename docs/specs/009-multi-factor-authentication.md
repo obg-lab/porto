@@ -1,6 +1,6 @@
 # Spec 009 — Multi-factor authentication
 
-**Status:** Approved on 2026-12-23. Not implemented.
+**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium. Setup, sign-in with a code and with a recovery code, and new recovery codes were also checked on `azion dev` with a local `sqld`. Not deployed, and not verified with a physical phone, a screen reader, other browsers, or remote Turso. Members can turn it on and off only when **Minha conta** exists ([Spec 005](005-member-accounts.md)).
 
 A stolen password must not be enough to administer a community. Administrators must use a second factor; members can choose to.
 
@@ -29,7 +29,16 @@ An administrator who has not set it up can still sign in to connected applicatio
 - **Storage:** encrypt the TOTP secret and hash the recovery codes. A database copy alone must not reveal either.
 - **Attempts:** a sign-in allows 5 wrong codes within 10 minutes, then requires the password again. After 10 wrong codes in 15 minutes, block second-factor attempts for that account for 15 minutes. Count in the database, because instances do not share memory.
 
-Better Auth has a two-factor plugin. Evaluate it first against these rules, in the Azion runtime. Its sign-in check covers the browser flow; Porto's administrative API uses its own password check and needs the same rule applied separately. If the plugin accepts a reused code or stores recovery codes in a recoverable form, add the missing protection or record why the difference is acceptable.
+**Decision:** Porto uses its own module, `src/mfa`, instead of Better Auth's two-factor plugin. The plugin accepts a reused code, keeps recovery codes recoverable, counts only consecutive failures, creates a session before the second factor, and can be turned off with the password alone. The module uses Web Crypto because Azion supports only part of `node:crypto`.
+
+How the rules apply:
+
+- The limit of 5 applies to one browser sign-in. The administrative API and changes to the second factor use the account limit of 10.
+- A reused code counts as wrong. So does a wrong password given to change the second factor, so a stolen session cannot be used to guess it. While the account is blocked, the answer does not say whether the password was right.
+- The tenth wrong attempt still answers that the code is wrong; later ones answer that the account is blocked.
+- Setup and changes need a sign-in less than 12 hours old. Setting up a second factor marks only that browser session as verified.
+- Replacing the second factor keeps other sessions and administrative tokens. A reset ends them.
+- Changing `PORTO_BETTER_AUTH_SECRET` makes every second factor unusable.
 
 ## Browser flow
 
@@ -65,6 +74,7 @@ This is a breaking change for scripts that sign in with only a password. Update 
 
 - An `owner` can reset any other account. A `community_admin` can reset only `member` accounts; resetting another administrator, combined with an email change, would allow taking over a peer.
 - No one can reset their own through this endpoint.
+- For an account without a second factor it returns `204` and only cancels a setup in progress.
 - If the only owner loses the device and the recovery codes, the operator runs `pnpm owner:reset-mfa --email <address>` with database access. It accepts only owner accounts and records the event.
 
 A password reset never removes the second factor.

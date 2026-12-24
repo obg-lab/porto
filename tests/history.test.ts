@@ -16,6 +16,7 @@ import { drizzleLogger } from "../src/logging";
 import { oauthClient, session } from "../src/identity/federation-schema";
 import { authEvents, user } from "../src/identity/schema";
 import { createIdentity } from "../src/identity/service";
+import { adminLogin } from "./mfa-support";
 
 const config = { baseURL: "http://localhost:3000", secret: "test-only-secret-with-more-than-32-characters", ttl: 900 };
 const password = "test-only-account-password";
@@ -29,6 +30,8 @@ test("every event type has a category derived from it", () => {
     access_granted: "access", access_revoked: "access", member_group_joined: "access", member_group_left: "access",
     client_registered: "client", client_updated: "client", client_disabled: "client", client_enabled: "client",
     client_secret_replaced: "client", client_deleted: "client",
+    mfa_enabled: "mfa", mfa_replaced: "mfa", mfa_disabled: "mfa", mfa_reset: "mfa", mfa_recovery_code_used: "mfa",
+    mfa_recovery_codes_created: "mfa", mfa_failed: "mfa", mfa_locked: "mfa",
   });
 });
 
@@ -93,7 +96,7 @@ async function fixture(t: TestContext) {
   const identity = createIdentity(db, config);
   await identity.seed(() => ({ name: "Owner", email: "owner@example.test", password }));
   const api = historyApi(identity, createHistory(db));
-  const login = async (email: string) => (await identity.login(email, password)).accessToken;
+  const login = async (email: string) => (await adminLogin(db, config, identity, email, password)).accessToken;
   const ownerToken = await login("owner@example.test");
   const owner = await identity.authenticate(`Bearer ${ownerToken}`);
   const create = async (name: string, group: "owner" | "community_admin" | "member") =>

@@ -13,6 +13,8 @@ import { constantTimeEqual, hashPassword, verifyPassword } from "./password";
 import type { AuthConfig } from "./service";
 import { mcpScope, type McpOAuth } from "./mcp-oauth";
 import { storeSigningKey } from "./signing-key";
+import { createFactors } from "../mfa/factors";
+import { secondFactorSignIn } from "../mfa/sign-in-plugin";
 
 export const entitlementsScope = "entitlements";
 export const scopes = ["openid", "profile", "email", entitlementsScope] as const;
@@ -26,6 +28,7 @@ async function entitlementClaim(db: Database, userId: string, clientId: unknown)
 }
 
 export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAuth }, databaseHooks?: BetterAuthOptions["databaseHooks"]) {
+  const factors = createFactors(db, config.secret);
   const mcp = config.mcp;
   return betterAuth({
     baseURL: config.baseURL,
@@ -41,6 +44,7 @@ export function federationAuth(db: Database, config: AuthConfig & { mcp?: McpOAu
     session: { disableSessionRefresh: true },
     disabledPaths: ["/token"],
     plugins: [
+      secondFactorSignIn(factors),
       jwt({
         jwks: { jwksPath: "/jwks", keyPairConfig: { alg: "RS256" } }, jwt: { issuer: config.baseURL }, disableSettingJwtHeader: true,
         adapter: { createJwk: (key) => storeSigningKey(db, key) },

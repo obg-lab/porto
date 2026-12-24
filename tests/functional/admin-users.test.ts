@@ -4,9 +4,11 @@ import {
   api, communityAdmin, createUser, expectStatus, login, memberToken, missingId, ownerCredentials, ownerId,
   ownerToken, unique,
 } from "./support";
+import { withCode } from "./mfa-support";
 
 test("POST /api/admin/auth/login issues a Bearer token and rejects bad input and members", async () => {
-  const body = expectStatus(await api("POST", "/api/admin/auth/login", { body: ownerCredentials() }), 200);
+  const body = expectStatus(await withCode(ownerCredentials().email, (totp) =>
+    api("POST", "/api/admin/auth/login", { body: { ...ownerCredentials(), totp } })), 200);
   assert.equal(body.tokenType, "Bearer");
   assert.equal(body.expiresIn, 900);
   assert.equal(typeof body.accessToken, "string");
@@ -27,7 +29,7 @@ test("an account is created, listed, read, edited, and deleted", async () => {
   const token = await ownerToken();
   const marker = unique();
   const created = await createUser("member", "Ana Functional", `ana-${marker}@example.test`);
-  const view = { id: created.id, name: "Ana Functional", email: created.email, group: "member" };
+  const view = { id: created.id, name: "Ana Functional", email: created.email, group: "member", mfaEnabled: false };
 
   const listed = expectStatus(await api("GET", `/api/admin/users?q=${marker}`, { token }), 200);
   assert.deepEqual(listed.users, [view]);

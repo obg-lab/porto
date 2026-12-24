@@ -1,7 +1,7 @@
 import type { ZodType } from "zod";
 import { endpoint, headers, json, jsonInput, noContent, parseInput } from "../http";
 import { log, withSensitiveValues } from "../logging";
-import { clientEditInput, clientInput, createInput, editInput, listClientsInput, listUsersInput, loginInput } from "./input";
+import { clientEditInput, clientInput, createInput, editInput, listClientsInput, listUsersInput, adminLoginInput } from "./input";
 import type { createFederation } from "./federation";
 import { type createIdentity, IdentityError } from "./service";
 
@@ -18,8 +18,9 @@ export function adminApi(identity: ReturnType<typeof createIdentity>) {
   const actor = (request: Request) => identity.authenticate(request.headers.get("authorization"));
   return {
     login: endpoint(async (request: Request) => {
-      const { email, password } = await jsonInput(request, loginInput);
-      return json(await withSensitiveValues([password], () => identity.login(email, password)));
+      const { email, password, totp, recoveryCode } = await jsonInput(request, adminLoginInput);
+      return json(await withSensitiveValues([password, totp, recoveryCode],
+        () => identity.login(email, password, { code: totp, recoveryCode })));
     }),
     list: endpoint(async (request: Request) => {
       const id = await actor(request);
@@ -34,6 +35,10 @@ export function adminApi(identity: ReturnType<typeof createIdentity>) {
     edit: endpoint(async (request: Request, id: string) => {
       const actorId = await actor(request);
       return json({ user: await identity.edit(actorId, id, await jsonInput(request, editInput)) });
+    }),
+    resetMfa: endpoint(async (request: Request, id: string) => {
+      await identity.resetMfa(await actor(request), id);
+      return noContent();
     }),
     remove: endpoint(async (request: Request, id: string) => {
       await identity.remove(await actor(request), id);

@@ -1,6 +1,6 @@
 # ADR 001 — Access model
 
-**Status:** Accepted, 2026-12-23. Not implemented; [Spec 004](../specs/004-member-access.md) defines the behavior.
+**Status:** Accepted, 2026-12-23. Implemented by [Spec 004](../specs/004-member-access.md).
 
 ## Context
 

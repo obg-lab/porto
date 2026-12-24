@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Database, WriteTransaction } from "../identity/database";
 import { authEvents, user } from "../identity/schema";
 import { actorGroup, IdentityError } from "../identity/service";
 import { errorDetails, log } from "../logging";
-import { type Entitlement, entitlementChanges, entitlements } from "./entitlements";
+import { type Entitlement, entitledUserIds, entitlementChanges, entitlements } from "./entitlements";
 import type { grantFilter, grantInput, memberGroupInput, resourceEditInput, resourceInput } from "./input";
 import { accessGrant, accessResource, memberGroup, memberGroupMembership, oauthClientAccessResource } from "./schema";
 
@@ -60,10 +60,13 @@ export function uniqueConflict(error: unknown) {
   return error;
 }
 
+/** What a change does, or did: at most 100 entries in each list, and accounts the actor cannot see only counted. */
+export type ChangeSummary = {
+  gained: Entitlement[]; lost: Entitlement[]; gainedTotal: number; lostTotal: number; otherAccounts: number;
+};
+
 class Preview extends Error {
-  constructor(readonly result: {
-    gained: Entitlement[]; lost: Entitlement[]; gainedTotal: number; lostTotal: number; otherAccounts: number;
-  }) {
+  constructor(readonly result: ChangeSummary) {
     super("preview");
   }
 }
@@ -93,7 +96,9 @@ async function hiddenAccounts(db: DbReader, actor: Group) {
   return new Set(owners.map(({ id }) => id));
 }
 
-async function preview(tx: WriteTransaction, actor: Group, changes: ReturnType<typeof entitlementChanges>) {
+async function summarize(
+  tx: WriteTransaction, actor: Group, changes: ReturnType<typeof entitlementChanges>,
+): Promise<ChangeSummary> {
   const hidden = await hiddenAccounts(tx, actor);
   const order = (a: Entitlement, b: Entitlement) =>
     a.userId.localeCompare(b.userId) || a.resourceId.localeCompare(b.resourceId);
@@ -101,11 +106,11 @@ async function preview(tx: WriteTransaction, actor: Group, changes: ReturnType<t
   const gained = visible(changes.gained);
   const lost = visible(changes.lost);
   const others = [...changes.gained, ...changes.lost].filter(({ userId }) => hidden.has(userId));
-  return new Preview({
+  return {
     gained: gained.slice(0, previewLimit), lost: lost.slice(0, previewLimit),
     gainedTotal: gained.length, lostTotal: lost.length,
     otherAccounts: new Set(others.map(({ userId }) => userId)).size,
-  });
+  };
 }
 
 async function record(
@@ -157,19 +162,29 @@ export function createAccess(db: Database, options: AccessOptions = {}) {
     try {
       committed = await write(actorId, async (tx, actor) => {
         const { scope, apply } = await plan(tx, actor);
-        if (!apply && !dryRun) return { value: undefined, lost: [] as Entitlement[] };
+        if (!apply && !dryRun) {
+          return { value: undefined, lost: [], summary: await summarize(tx, actor, { gained: [], lost: [] }) };
+        }
         const before = await entitlements(tx, scope);
         const value = await apply?.();
         const changes = entitlementChanges(before, await entitlements(tx, scope));
-        if (dryRun) throw await preview(tx, actor, changes);
-        return { value, lost: changes.lost };
+        const summary = await summarize(tx, actor, changes);
+        if (dryRun) throw new Preview(summary);
+        return { value, lost: changes.lost, summary };
       });
     } catch (error) {
-      if (error instanceof Preview) return { preview: error.result };
+      if (error instanceof Preview) return { preview: error.result, value: undefined, changes: undefined };
       throw error;
     }
     await notifyLost(committed.lost);
-    return { preview: undefined, value: committed.value };
+    return { preview: undefined, value: committed.value, changes: committed.summary };
+  }
+
+  async function countAccounts(actorId: string, condition: SQL) {
+    const actor = await actorGroup(db, actorId);
+    const row = await db.select({ total: count() }).from(user)
+      .where(and(condition, actor === "owner" ? undefined : ne(user.group, "owner"))).get();
+    return row!.total;
   }
 
   async function ensureNameAvailable(tx: WriteTransaction, name: string, id?: string) {
@@ -201,6 +216,9 @@ export function createAccess(db: Database, options: AccessOptions = {}) {
   }
 
   return {
+    /** The only audience an API resource may have, when the operator configured one. */
+    mcpResource: options.mcpResource,
+
     async listResources(actorId: string) {
       await actorGroup(db, actorId);
       return db.select(resourceFields).from(accessResource).orderBy(asc(accessResource.key));
@@ -303,6 +321,45 @@ export function createAccess(db: Database, options: AccessOptions = {}) {
         .where(eq(memberGroupMembership.memberGroupId, id))
         .orderBy(asc(user.email));
       return members.filter(({ group }) => actor === "owner" || group !== "owner");
+    },
+
+    /** The member groups of each of the accounts, by name. An account without groups, or hidden, has no entry. */
+    async membershipsOf(actorId: string, userIds: string[]) {
+      const actor = await actorGroup(db, actorId);
+      const rows = await db.select({ userId: memberGroupMembership.userId, id: memberGroup.id, name: memberGroup.name })
+        .from(memberGroupMembership)
+        .innerJoin(memberGroup, eq(memberGroup.id, memberGroupMembership.memberGroupId))
+        .innerJoin(user, eq(user.id, memberGroupMembership.userId))
+        .where(and(
+          // One bound value, however many accounts are asked about.
+          sql`${memberGroupMembership.userId} in (select value from json_each(${JSON.stringify(userIds)}))`,
+          actor === "owner" ? undefined : ne(user.group, "owner"),
+        ))
+        .orderBy(asc(memberGroup.name));
+      const memberships = new Map<string, { id: string; name: string }[]>();
+      for (const { userId, id, name } of rows) {
+        const groups = memberships.get(userId);
+        if (groups) groups.push({ id, name });
+        else memberships.set(userId, [{ id, name }]);
+      }
+      return memberships;
+    },
+
+    /** How many of the accounts the actor can see have access to nothing. */
+    accountsWithoutAccess: (actorId: string) => countAccounts(actorId, sql`${user.id} not in ${entitledUserIds}`),
+
+    /** How many of the accounts the actor can see have access to something. */
+    accountsWithAccess: (actorId: string) => countAccounts(actorId, sql`${user.id} in ${entitledUserIds}`),
+
+    /** How many accounts the actor cannot see keep a resource or a member group from being deleted. */
+    async hiddenBlockers(actorId: string, target: { resourceId: string } | { memberGroupId: string }) {
+      if (await actorGroup(db, actorId) === "owner") return 0;
+      const [table, column] = "resourceId" in target
+        ? [accessGrant, eq(accessGrant.resourceId, target.resourceId)]
+        : [memberGroupMembership, eq(memberGroupMembership.memberGroupId, target.memberGroupId)];
+      const row = await db.select({ total: count() }).from(table)
+        .innerJoin(user, eq(user.id, table.userId)).where(and(column, eq(user.group, "owner"))).get();
+      return row!.total;
     },
 
     addMember: (actorId: string, memberGroupId: string, userId: string, dryRun = false) =>

@@ -20,6 +20,10 @@ test("POST /api/admin/oidc/clients registers a confidential client and rejects o
 
   for (const invalid of [
     { ...registration, redirectUris: [] },
+    // Not addresses at all: a mistake in the request, not a server error.
+    { ...registration, redirectUris: ["abc"] },
+    { ...registration, postLogoutRedirectUris: ["abc"] },
+    { ...registration, backchannelLogoutUri: "abc" },
     { ...registration, allowedScopes: ["profile"] },
     { ...registration, backchannelLogoutUri: "https://not-allowed.example.test/logout" },
     { ...registration, unknown: true },

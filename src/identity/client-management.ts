@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { entitlements, type Entitlement } from "../access/entitlements";
 import { accessResource, oauthClientAccessResource } from "../access/schema";
+import { decodeCursor, encodeCursor } from "../cursor";
 import { log } from "../logging";
 import type { Database, WriteTransaction } from "./database";
 import { hashClientSecret } from "./federation-auth";
@@ -99,9 +100,9 @@ async function revokeGrants(tx: WriteTransaction, clientId: string) {
     sql`case when json_valid(${verification.value}) then json_extract(${verification.value}, '$.query.client_id') end = ${clientId}`);
 }
 
-function decodeCursor(cursor: string) {
+function readCursor(cursor: string) {
   try {
-    return cursorValue.parse(JSON.parse(Buffer.from(cursor, "base64url").toString()));
+    return cursorValue.parse(decodeCursor(cursor));
   } catch {
     throw invalid("Invalid cursor.");
   }
@@ -118,7 +119,7 @@ export function createClientManagement(db: Database, trustedLogoutUrls: Set<stri
   return {
     async list(actorId: string, { limit = 50, cursor }: { limit?: number; cursor?: string } = {}) {
       await actorGroup(db, actorId);
-      const after = cursor === undefined ? undefined : decodeCursor(cursor);
+      const after = cursor === undefined ? undefined : readCursor(cursor);
       const rows = await db.select().from(oauthClient).where(after
         ? or(gt(oauthClient.name, after[0]), and(eq(oauthClient.name, after[0]), gt(oauthClient.clientId, after[1])))
         : undefined,
@@ -126,7 +127,7 @@ export function createClientManagement(db: Database, trustedLogoutUrls: Set<stri
       const clients = await represent(db, rows.slice(0, limit));
       const last = clients.at(-1);
       const nextCursor = rows.length > limit && last
-        ? Buffer.from(JSON.stringify([last.name, last.client_id])).toString("base64url") : null;
+        ? encodeCursor([last.name, last.client_id]) : null;
       return { clients, nextCursor };
     },
 

@@ -17,6 +17,7 @@ import { clientApi } from "../src/identity/http";
 import { clientEditInput, validClientScopes } from "../src/identity/input";
 import { authEvents } from "../src/identity/schema";
 import { createIdentity } from "../src/identity/service";
+import { adminLogin, withSecondFactor } from "./mfa-support";
 
 const config = {
   baseURL: "http://localhost:3000",
@@ -64,7 +65,7 @@ async function fixture(t: TestContext) {
   const first = instance(db);
   const second = instance(otherDb);
   await first.identity.seed(() => ({ name: "Owner", email: "owner@example.test", password }));
-  const login = async (email: string) => (await first.identity.login(email, password)).accessToken;
+  const login = async (email: string) => (await adminLogin(db, config, first.identity, email, password)).accessToken;
   const ownerToken = await login("owner@example.test");
   const ownerId = await first.identity.authenticate(`Bearer ${ownerToken}`);
   const createUser = (email: string, group: "member" | "community_admin" = "member") =>
@@ -116,6 +117,7 @@ function browser(f: Fixture, email: string) {
     if (location?.pathname === "/sso/sign-in") {
       response = (await instance.federation.signIn(new Request(location, { method: "POST", headers: { origin: config.baseURL } }),
         { email, password, oauth_query: location.search.slice(1) }))!;
+      response = await withSecondFactor(f.db, config, instance.federation, email, response);
       cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
       location = new URL(response.headers.get("location")!, config.baseURL);
     }
