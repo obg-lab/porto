@@ -32,6 +32,9 @@ test("every event type has a category derived from it", () => {
     client_secret_replaced: "client", client_deleted: "client",
     mfa_enabled: "mfa", mfa_replaced: "mfa", mfa_disabled: "mfa", mfa_reset: "mfa", mfa_recovery_code_used: "mfa",
     mfa_recovery_codes_created: "mfa", mfa_failed: "mfa", mfa_locked: "mfa",
+    invitation_sent: "account", invitation_canceled: "account", invitation_accepted: "account",
+    email_verified: "account", email_changed: "account", password_reset_requested: "account",
+    password_reset: "account", password_changed: "account",
   });
 });
 

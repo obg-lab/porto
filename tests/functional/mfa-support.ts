@@ -17,7 +17,7 @@ function setting(name: `PORTO_TEST_${string}`) {
 const secret = () => setting("PORTO_TEST_AUTH_SECRET");
 
 // The server writes to the same file, and SQLite refuses a second writer at once. Try again on a new connection.
-async function withDatabase<T>(work: (db: Database) => Promise<T>) {
+export async function withDatabase<T>(work: (db: Database) => Promise<T>) {
   for (let attempt = 1; ; attempt++) {
     const db = await openLocalDatabase(setting("PORTO_TEST_DATABASE_URL"));
     try {

@@ -36,6 +36,14 @@ const typeLabels: Record<EventType, string> = {
   mfa_recovery_codes_created: "Novos códigos de recuperação",
   mfa_failed: "Código do segundo fator recusado",
   mfa_locked: "Segundo fator bloqueado",
+  invitation_sent: "Convite enviado",
+  invitation_canceled: "Convite cancelado",
+  invitation_accepted: "Convite aceito",
+  email_verified: "E-mail confirmado",
+  email_changed: "E-mail alterado",
+  password_reset_requested: "Recuperação de senha pedida",
+  password_reset: "Senha redefinida",
+  password_changed: "Senha alterada",
 };
 
 /** The choices of the category and type filters. A category with no event type yet is left out. */

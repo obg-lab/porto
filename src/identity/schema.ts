@@ -13,6 +13,8 @@ export const user = sqliteTable("user", {
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
   group: text("group", { enum: groups }).notNull().default("member"),
+  // Spec 005: administrative tokens issued up to this time are rejected. Better Auth does not know the column.
+  passwordChangedAt: timestamp("password_changed_at"),
 }, (table) => [
   check("user_group_valid", sql`${table.group} in ('owner', 'community_admin', 'member')`),
   index("user_group_idx").on(table.group),
@@ -47,6 +49,8 @@ export const authEvents = sqliteTable("auth_events", {
       "client_registered", "client_updated", "client_disabled", "client_enabled", "client_secret_replaced", "client_deleted",
       "mfa_enabled", "mfa_replaced", "mfa_disabled", "mfa_reset",
       "mfa_recovery_code_used", "mfa_recovery_codes_created", "mfa_failed", "mfa_locked",
+      "invitation_sent", "invitation_canceled", "invitation_accepted", "email_verified", "email_changed",
+      "password_reset_requested", "password_reset", "password_changed",
     ],
   }).notNull(),
   source: text("source", { enum: ["sso", "admin_api"] }).notNull(),
@@ -123,4 +127,50 @@ export const mfaChallenge = sqliteTable("mfa_challenge", {
   returnTo: text("return_to"),
 }, (table) => [
   index("mfa_challenge_user_idx").on(table.userId),
+]);
+
+// Spec 005. An invitation outlives its links: a resend issues another one.
+export const invitation = sqliteTable("invitation", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull(),
+  group: text("group", { enum: groups }).notNull(),
+  // Whose right to grant the role is checked again at acceptance. Kept when the account is deleted.
+  inviterId: text("inviter_id").notNull(),
+  // The link of the last send, and what became of it.
+  deliveryId: text("delivery_id").notNull(),
+  delivery: text("delivery", { enum: ["sent", "failed"] }).notNull(),
+  createdAt: timestamp("created_at").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  acceptedAt: timestamp("accepted_at"),
+  canceledAt: timestamp("canceled_at"),
+}, (table) => [
+  index("invitation_email_idx").on(table.email),
+  index("invitation_created_idx").on(table.createdAt, table.id),
+]);
+
+// A live emailed link. Using, replacing or canceling it deletes the row.
+export const accountLink = sqliteTable("account_link", {
+  id: text("id").primaryKey(),
+  purpose: text("purpose", { enum: ["invitation", "email_verification", "password_recovery"] }).notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  invitationId: text("invitation_id").references(() => invitation.id, { onDelete: "cascade" }),
+  // The address the link was sent to, for a link about an account. It stops working if the address changes.
+  email: text("email"),
+  // Where a password recovery returns to, validated when it was requested.
+  returnTo: text("return_to"),
+  expiresAt: timestamp("expires_at").notNull(),
+}, (table) => [
+  index("account_link_user_idx").on(table.userId, table.purpose),
+  index("account_link_invitation_idx").on(table.invitationId),
+]);
+
+// What the limits of Spec 005 count, shared by every instance. Rows older than their window are deleted.
+export const accountAttempt = sqliteTable("account_attempt", {
+  id: text("id").primaryKey(),
+  kind: text("kind", { enum: ["invitation_email", "recovery_email", "verification_email", "wrong_password"] }).notNull(),
+  subject: text("subject").notNull(),
+  occurredAt: timestamp("occurred_at").notNull(),
+}, (table) => [
+  index("account_attempt_idx").on(table.kind, table.subject, table.occurredAt),
 ]);

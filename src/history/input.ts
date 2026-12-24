@@ -31,6 +31,14 @@ const categoryByType: Record<EventType, Category> = {
   mfa_recovery_codes_created: "mfa",
   mfa_failed: "mfa",
   mfa_locked: "mfa",
+  invitation_sent: "account",
+  invitation_canceled: "account",
+  invitation_accepted: "account",
+  email_verified: "account",
+  email_changed: "account",
+  password_reset_requested: "account",
+  password_reset: "account",
+  password_changed: "account",
 };
 
 export const categoryOf = (type: EventType) => categoryByType[type];

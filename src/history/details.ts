@@ -6,6 +6,7 @@ const text = z.string().max(2048).optional().catch(undefined);
 const none = z.object({});
 const grant = z.object({ grantId: text, resourceId: text, memberGroupId: text });
 const membership = z.object({ memberGroupId: text });
+const invited = z.object({ invitationId: text, group: text });
 
 const detailsByType: Record<EventType, z.ZodType<Record<string, string | undefined>>> = {
   porto_sign_in: none,
@@ -34,6 +35,14 @@ const detailsByType: Record<EventType, z.ZodType<Record<string, string | undefin
   mfa_recovery_codes_created: none,
   mfa_failed: none,
   mfa_locked: none,
+  invitation_sent: invited,
+  invitation_canceled: invited,
+  invitation_accepted: invited,
+  email_verified: none,
+  email_changed: none,
+  password_reset_requested: none,
+  password_reset: none,
+  password_changed: none,
 };
 
 export function eventDetails(type: EventType, stored: unknown) {

@@ -1,6 +1,6 @@
 # ADR 002 — Transactional email
 
-**Status:** Accepted, 2026-12-23, with Resend as the first provider. The module `src/email` is implemented and tested against a local server; nothing uses it yet, and sending from Azion still needs a test.
+**Status:** Accepted, 2026-12-23, with Resend as the first provider. The module `src/email` is implemented and tested against a local server; [Spec 005](../specs/005-member-accounts.md) uses it, and sending from Azion still needs a test.
 
 ## Context
 

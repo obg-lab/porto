@@ -10,7 +10,7 @@ Porto connects the tools you already run. It is not a forum, learning management
 
 ## Status
 
-The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. [Spec 003](docs/specs/003-mcp-oauth.md) adds OAuth authorization for an MCP server. [Spec 009](docs/specs/009-multi-factor-authentication.md) requires a second factor for administrators, and [Spec 008](docs/specs/008-admin-panel.md) adds the administration panel. Invitations, password recovery, and a page for members are specified but not implemented; see the [roadmap](docs/roadmap.md). Plans, automated billing, and advanced multi-tenancy are outside the MVP.
+The [first increment](docs/specs/001-admin-api.md) provides the administrative REST API. [Spec 002](docs/specs/002-federated-sign-in.md) adds browser SSO for existing accounts, OIDC client registration, authentication history, and federated logout for compatible clients. [Spec 003](docs/specs/003-mcp-oauth.md) adds OAuth authorization for an MCP server. [Spec 009](docs/specs/009-multi-factor-authentication.md) requires a second factor for administrators, and [Spec 008](docs/specs/008-admin-panel.md) adds the administration panel. [Spec 005](docs/specs/005-member-accounts.md) invitations, email verification, password recovery, and password change work on the server; their screens and the members' account page are not built yet, so the emailed links do not open a page; see the [roadmap](docs/roadmap.md). Plans, automated billing, and advanced multi-tenancy are outside the MVP.
 
 The API uses Better Auth for credentials and Drizzle with libSQL for persistence. Azion is the first deployment target to validate; the instructions below run locally without a managed database account.
 
@@ -106,6 +106,11 @@ curl --fail-with-body -sS http://localhost:3000/api/admin/users \
 | `PATCH /api/admin/users/{id}` | At least one of `name`, `email`, or `group` | `200` with `user` |
 | `DELETE /api/admin/users/{id}` | — | `204` |
 | `DELETE /api/admin/users/{id}/mfa` | — | `204` |
+| `POST /api/admin/users/{id}/email-verifications` | — | `201` with `emailVerification` |
+| `GET /api/admin/invitations` | Optional `status`, `limit` (default 50), and `cursor` | `200` with `invitations` and `nextCursor` |
+| `POST /api/admin/invitations` | `email`, `group` (default `member`) | `201` with `invitation` |
+| `POST /api/admin/invitations/{id}/deliveries` | — | `201` with `invitation` |
+| `DELETE /api/admin/invitations/{id}` | — | `204` |
 
 Each user has one group: `owner`, `community_admin`, or `member`. Owners can create and manage other owners. Community admins can manage members and other community admins, but cannot view or manage owners or grant ownership. Members cannot use the admin API. No one may delete their own account, and an owner may only be edited, demoted, or deleted by another owner. At least one owner must remain.
 
@@ -117,9 +122,15 @@ Run `pnpm test` for the administrative API integration tests, `pnpm lint` for st
 
 `scripts/verify-deployment.mjs` checks a running deployment. It needs the owner's second factor already set up and `PORTO_VERIFY_OWNER_CODE` with a current code or an unused recovery code; see the top of the script for its other settings.
 
+### Invitations and email
+
+Set the `PORTO_EMAIL_*` variables in [`.env.example`](.env.example) to send invitations, verification links, password recovery links, and notices through Resend (see [ADR 002](docs/adr/002-transactional-email.md)). The provider receives recipients' addresses and single-use links. For local development, `PORTO_EMAIL_PROVIDER=outbox` writes messages to `.porto-outbox/`. Without email, sign-in works; an invitation is kept with `delivery: "failed"`.
+
+Accounts created by the seed or the API have unverified addresses, and only a verified address can receive a recovery link. Changing a password rejects the account's older administrative tokens. When upgrading, run `pnpm db:migrate` before starting the new version: it adds the tables for invitations and links.
+
 ### Authentication history
 
-`GET /api/admin/auth-events` lists sign-ins, sign-outs, second-factor events, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
+`GET /api/admin/auth-events` lists sign-ins, sign-outs, second-factor, invitation, email, and password events, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
 
 Events are kept for `PORTO_HISTORY_RETENTION_DAYS` days: 180 by default, from 30 to 730. Porto has no background worker, so **nothing is deleted until you run** the purge, for example once a day from your scheduler, with the same database settings as the app:
 

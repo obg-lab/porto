@@ -1,6 +1,6 @@
 # Spec 005 — Member accounts
 
-**Status:** Approved on 2026-12-23. In progress: the email module exists (`src/email`); nothing uses it yet. Depends on [ADR 002](../adr/002-transactional-email.md).
+**Status:** Approved on 2026-12-23. In progress; not yet accepted. The server side (`src/accounts`) passes integration tests and functional tests over HTTP on localhost, with the local outbox. The screens and their end-to-end tests are pending. No real email was sent, and nothing was run on Azion. Depends on [ADR 002](../adr/002-transactional-email.md).
 
 A person joins by invitation, chooses their own password, and can recover the account without help from an administrator.
 
@@ -84,6 +84,20 @@ Changing the password requires the current one. It ends every other session, kee
 ## History
 
 Record `invitation_sent`, `invitation_canceled`, `invitation_accepted`, `email_verified`, `email_changed`, `password_reset_requested`, `password_reset`, and `password_changed`. Record a recovery request for an unknown email without the address.
+
+## Implementation decisions
+
+- **Recovery time.** Every request with a well-formed address answers after 4 seconds. The send is abandoned after 3, so a slow provider neither reveals an account nor depends on work after the response, which is not proven on Azion. A send abandoned this way may still arrive, and its link works.
+- **Delivery** is `sent` or `failed`. Email that is not configured counts as `failed`; the log names the missing variable.
+- **Resending** works for pending and expired invitations. Whoever resends becomes the inviter whose permission is checked at acceptance. An accepted or canceled invitation returns `409 invitation_closed`.
+- **Canceling** twice returns `204`. Canceling an accepted invitation returns `409 invitation_closed`.
+- **Verifying** an address that is already verified returns `409 email_already_verified`. A person can send their own verification link 3 times per hour.
+- **Changing the password** needs a sign-in less than 12 hours old. Ten wrong current passwords in 15 minutes block the change for 15 minutes, counted apart from the second factor.
+- **Administrative tokens** carry `iat` in milliseconds, so a token issued just before a password change is rejected and one issued just after works.
+- **Return to the application** works while its signed request is valid, 10 minutes. After that, the person starts again from the application.
+- Invitations for an `owner` are hidden from a `community_admin` in the history too.
+
+Known limits: a sign-in that checked the old password in the instant before a reset can still create a session; recovery requests need a rate limit at the ingress, as sign-in does, because each one adds an event; and invitations keep the invited address until someone defines a retention period.
 
 ## Interface requirements
 

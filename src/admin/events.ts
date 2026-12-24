@@ -62,6 +62,26 @@ export function describeEvent({ type, outcome, account, actor, client, target }:
       return `Código do segundo fator recusado para ${person}`;
     case "mfa_locked":
       return `O segundo fator de ${person} foi bloqueado por excesso de tentativas`;
+    case "invitation_sent":
+      if (failed) return `O envio de um convite feito por ${by} falhou`;
+      return outcome === "pending" ? `O envio de um convite feito por ${by} está pendente` : `${by} enviou um convite`;
+    case "invitation_canceled":
+      return `${by} cancelou um convite`;
+    case "invitation_accepted":
+      return `${person} aceitou o convite`;
+    case "email_verified":
+      return `${person} confirmou o e-mail`;
+    case "email_changed":
+      return `${by} alterou o e-mail de ${person}`;
+    case "password_reset_requested":
+      // Without an account the address was unknown; a failure for one means no link was sent.
+      if (!account) return "Recuperação de senha pedida para um e-mail sem conta";
+      return failed ? `Recuperação de senha pedida para ${person}, sem envio de link`
+        : `Recuperação de senha pedida para ${person}`;
+    case "password_reset":
+      return `${person} redefiniu a senha`;
+    case "password_changed":
+      return `${person} alterou a senha`;
     default:
       return `Evento de segurança na conta de ${person}`;
   }

@@ -13,6 +13,8 @@ import { directGrantUserIds, entitledUserIds, entitlements } from "../access/ent
 import { memberGroupMembership } from "../access/schema";
 import { recordAuthEvent } from "./audit";
 import { decodeCursor, encodeCursor } from "../cursor";
+import { recordAccountEvent } from "../accounts/events";
+import { dropLinks } from "../accounts/links";
 import { betterAuthLogger, errorDetails, log } from "../logging";
 import { hashPassword, verifyPassword } from "./password";
 
@@ -64,11 +66,13 @@ async function hasOwner(db: DbReader) {
   return Boolean(await db.select({ id: user.id }).from(user).where(eq(user.group, "owner")).get());
 }
 
-async function insertUser(tx: WriteTransaction, profile: Omit<Credentials, "password">, group: Group, hash: string) {
+export async function insertUser(
+  tx: WriteTransaction, profile: Omit<Credentials, "password">, group: Group, hash: string, emailVerified = false,
+) {
   const id = randomUUID();
   const now = new Date();
   const [created] = await tx.insert(user).values({
-    ...profile, id, group, createdAt: now, updatedAt: now,
+    ...profile, id, group, emailVerified, createdAt: now, updatedAt: now,
   }).returning(publicFields);
   await tx.insert(account).values({
     id: randomUUID(), userId: id, accountId: id, providerId: "credential",
@@ -108,7 +112,12 @@ async function protectLastOwner(tx: WriteTransaction, id: string) {
 }
 
 export function createIdentity(
-  db: Database, config: AuthConfig, hooks: { onRemove?: RemovalHook; onSessionEnd?: SessionEndHook } = {},
+  db: Database, config: AuthConfig,
+  hooks: {
+    onRemove?: RemovalHook; onSessionEnd?: SessionEndHook;
+    /** Called, once committed, with the previous address of an account, if that address was verified. */
+    onEmailChanged?: (previousEmail: string) => Promise<void>;
+  } = {},
 ) {
   const factors = createFactors(db, config.secret);
   const endSessions: SessionEndHook = hooks.onSessionEnd ?? (async (tx, userId) => {
@@ -177,6 +186,9 @@ export function createIdentity(
     // Use Better Auth's credential store and password verifier, not its session endpoints.
     async login(email: string, password: string, proof: Proof = {}) {
       log("debug", "auth.admin_credentials_check");
+      // Taken before the password is read, and to the millisecond: a token issued with a password that
+      // changes meanwhile is older than the change.
+      const issuedAt = Date.now();
       const context = await auth.$context;
       const record = await context.internalAdapter.findUserByEmail(email, { includeAccounts: true });
       const hash = record?.accounts.find((entry) => entry.providerId === "credential")?.password;
@@ -222,7 +234,7 @@ export function createIdentity(
         .setSubject(record.user.id)
         .setIssuer(config.baseURL)
         .setAudience(audience)
-        .setIssuedAt()
+        .setIssuedAt(issuedAt / 1000)
         .setExpirationTime(Math.floor(Date.now() / 1000) + config.ttl)
         .sign(key);
       try {
@@ -241,6 +253,7 @@ export function createIdentity(
       if (!token) throw unauthorized();
       let subject: string | undefined;
       let factor: unknown;
+      let issuedAt = 0;
       try {
         const { payload } = await jwtVerify(token, key, {
           algorithms: ["HS256"], typ: "JWT", issuer: config.baseURL, audience,
@@ -248,6 +261,7 @@ export function createIdentity(
         });
         subject = payload.sub;
         factor = payload.mfa;
+        issuedAt = Math.round(payload.iat! * 1000);
       } catch {
         log("debug", "auth.admin_token_rejected", { reason: "invalid_token" });
         throw unauthorized();
@@ -258,6 +272,11 @@ export function createIdentity(
       }
       if (typeof factor !== "string" || (await factors.enabled(db, subject))?.id !== factor) {
         log("debug", "auth.admin_token_rejected", { reason: "second_factor" });
+        throw unauthorized();
+      }
+      const changed = await db.select({ at: user.passwordChangedAt }).from(user).where(eq(user.id, subject)).get();
+      if (changed?.at && issuedAt <= changed.at.getTime()) {
+        log("debug", "auth.admin_token_rejected", { reason: "password_changed" });
         throw unauthorized();
       }
       log("debug", "auth.admin_token_verified");
@@ -339,7 +358,7 @@ export function createIdentity(
     },
 
     async edit(actorId: string, targetId: string, changes: { name?: string; email?: string; group?: Group }) {
-      const updated = await db.transaction(async (tx) => {
+      const { updated, previousEmail } = await db.transaction(async (tx) => {
         const group = await actorGroup(tx, actorId);
         const target = await targetUser(tx, targetId);
         if (target.group === "owner" && (group !== "owner" || actorId === targetId)) throw forbidden();
@@ -348,16 +367,22 @@ export function createIdentity(
           await protectLastOwner(tx, targetId);
         }
         if (changes.email !== undefined) await ensureEmailAvailable(tx, changes.email, targetId);
+        const moved = changes.email !== undefined && changes.email !== target.email;
+        let previousEmail: string | undefined;
+        if (moved) {
+          const before = await tx.select({ verified: user.emailVerified }).from(user).where(eq(user.id, targetId)).get();
+          if (before?.verified) previousEmail = target.email;
+          // Links sent to the previous address stop working.
+          await dropLinks(tx, { userId: targetId });
+          await recordAccountEvent(tx, "email_changed", { accountId: targetId, actorId, source: "admin_api" });
+        }
         const [edited] = await tx.update(user)
-          .set({
-            ...changes,
-            ...(changes.email !== undefined && changes.email !== target.email ? { emailVerified: false } : {}),
-            updatedAt: new Date(),
-          })
+          .set({ ...changes, ...(moved ? { emailVerified: false } : {}), updatedAt: new Date() })
           .where(eq(user.id, targetId)).returning(publicFields);
-        return edited;
+        return { updated: edited, previousEmail };
       }, { behavior: "immediate" });
       log("info", "auth.admin_user_updated", { changedFields: Object.keys(changes).join(",") });
+      if (previousEmail) await hooks.onEmailChanged?.(previousEmail);
       return updated;
     },
 

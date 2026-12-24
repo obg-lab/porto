@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { parseCookies } from "better-auth/cookies";
-import { and, asc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { entitlements, type Entitlement } from "../access/entitlements";
 import { oauthClientAccessResource } from "../access/schema";
 import { errorCategory, errorDetails, log, withSensitiveValues } from "../logging";
@@ -168,7 +168,9 @@ export function createFederation(db: Database, config: Config, send = fetch) {
   }
 
   // One attempt per client sign-in and kind of notice. A new sign-in starts a new client session to end.
-  async function deliverToSignIns(targets: SignInTarget[], kind: "access" | "removed" | "mfa", reason: string) {
+  async function deliverToSignIns(
+    targets: SignInTarget[], kind: "access" | "removed" | "mfa" | "password", reason: string,
+  ) {
     log("debug", "oidc.logout_targets_resolved", { count: targets.length });
     const results = await Promise.allSettled(targets.map((target) =>
       deliver(`logout:${target.sessionId}:${target.clientId}:${kind}:${target.signInId}`, target, { reason })));
@@ -188,11 +190,16 @@ export function createFederation(db: Database, config: Config, send = fetch) {
     }
   }
 
-  // Ends every browser session of an account and returns how to tell the clients, once committed.
-  async function prepareSessionEnd(tx: WriteTransaction, userId: string) {
-    const targets = latest(await liveSignIns(tx, eq(sessions.userId, userId)));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
-    return () => deliverToSignIns(targets, "mfa", "mfa_reset");
+  // Ends the browser sessions of an account, all or all but one, and returns how to tell the clients,
+  // once committed. A second factor reset is the default reason.
+  async function prepareSessionEnd(
+    tx: WriteTransaction, userId: string,
+    { keep, kind = "mfa", reason = "mfa_reset" }: { keep?: string; kind?: "mfa" | "password"; reason?: string } = {},
+  ) {
+    const ended = and(eq(sessions.userId, userId), keep ? ne(sessions.id, keep) : undefined)!;
+    const targets = latest(await liveSignIns(tx, ended));
+    await tx.delete(sessions).where(ended);
+    return () => deliverToSignIns(targets, kind, reason);
   }
 
   // A request to Porto's own Better Auth endpoints, carrying what the browser sent with the sign-in form.

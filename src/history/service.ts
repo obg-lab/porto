@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import { accessResource, memberGroup } from "../access/schema";
@@ -46,6 +46,11 @@ export function createHistory(db: Database) {
       const visibleUserFilter = seesOwners || !userId ? undefined : exists(db.select({ id: filteredUser.id })
         .from(filteredUser).where(and(eq(filteredUser.id, userId), ne(filteredUser.group, "owner"))));
 
+      // An invitation has no account yet; one for an owner is hidden like the owner would be.
+      const visibleInvitation = seesOwners ? undefined : or(
+        notInArray(sql`+${authEvents.type}`, ["invitation_sent", "invitation_canceled"]),
+        sql`json_extract(${authEvents.details}, '$.group') <> 'owner'`);
+
       const rows = await db.select({
         id: authEvents.id, occurredAt: authEvents.occurredAt, type: authEvents.type, source: authEvents.source,
         outcome: authEvents.outcome, accountId: authEvents.accountId, actorId: authEvents.actorId,
@@ -63,6 +68,7 @@ export function createHistory(db: Database) {
         .where(and(
           visibleAccount,
           visibleUserFilter,
+          visibleInvitation,
           // The unary plus keeps SQLite reading in time order instead of sorting a whole category.
           category ? inArray(sql`+${authEvents.type}`, typesIn(category)) : undefined,
           type ? eq(authEvents.type, type) : undefined,

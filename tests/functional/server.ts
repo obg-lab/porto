@@ -7,7 +7,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createWriteStream, rmSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,11 @@ async function stopProcess(child: ChildProcess) {
   clearTimeout(timer);
 }
 
-export async function startPorto(options: { mcpResource?: string } = {}) {
+/**
+ * `email`: the outbox, where tests read the links; an outbox that refuses every write, as a provider that
+ * fails; or no email settings at all. Never a real provider.
+ */
+export async function startPorto(options: { mcpResource?: string; email?: "outbox" | "failing" | "unconfigured" } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "porto-functional-"));
   let child: ChildProcess | undefined;
   const interrupted = () => {
@@ -107,7 +111,11 @@ export async function startPorto(options: { mcpResource?: string } = {}) {
       PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS:
         ["https://app.example.test/logout", `${receiver}/first`, `${receiver}/second`, `${receiver}/failing`].join(","),
       PORTO_OAUTH_MCP_RESOURCE_URL: resource,
+      ...(options.email === "unconfigured" ? {} : { PORTO_EMAIL_PROVIDER: "outbox" }),
     };
+    // Where Porto writes the outbox, inside the private copy.
+    const outbox = join(dir, ".porto-outbox");
+    if (options.email === "failing") await writeFile(outbox, "not a directory");
 
     const tsx = join(dir, "node_modules/.bin/tsx");
     for (const command of ["migrate", "seed"]) await run(tsx, ["scripts/database.ts", command], { cwd: dir, env });
@@ -153,6 +161,7 @@ export async function startPorto(options: { mcpResource?: string } = {}) {
         PORTO_TEST_MCP_RESOURCE_URL: resource,
         PORTO_TEST_DATABASE_URL: databaseUrl,
         PORTO_TEST_LOG_FILE: logFile,
+        PORTO_TEST_OUTBOX_DIR: outbox,
         PORTO_TEST_RECEIVER_URL: receiver,
         PORTO_TEST_TLS_KEY: tlsKey,
         PORTO_TEST_TLS_CERT: tlsCert,

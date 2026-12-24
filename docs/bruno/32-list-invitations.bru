@@ -1,0 +1,31 @@
+meta {
+  name: List invitations
+  type: http
+  seq: 32
+}
+
+docs {
+  Newest first. Filters: `status` (`pending`, `accepted`, `expired`, `canceled`), `limit`, and `cursor`.
+}
+
+get {
+  url: {{baseUrl}}/api/admin/invitations?status=pending&limit=20
+  body: none
+  auth: bearer
+}
+
+params:query {
+  status: pending
+  limit: 20
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List invitations succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.invitations).to.be.an("array");
+  });
+}
