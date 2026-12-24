@@ -15,6 +15,9 @@ const eslintConfig = defineConfig([
     // Generated Azion/OpenNext bundles:
     ".edge/**",
     ".open-next/**",
+    // Third-party agent skills:
+    ".agents/**",
+    ".claude/**",
   ]),
 ]);
 
