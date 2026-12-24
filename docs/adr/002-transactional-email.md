@@ -1,6 +1,6 @@
 # ADR 002 — Transactional email
 
-**Status:** Accepted, 2026-12-23, with Resend as the first provider. Not implemented; sending from Azion still needs a test.
+**Status:** Accepted, 2026-12-23, with Resend as the first provider. The module `src/email` is implemented and tested against a local server; nothing uses it yet, and sending from Azion still needs a test.
 
 ## Context
 
@@ -32,3 +32,26 @@ Invitations and password recovery in [Spec 005](../specs/005-member-accounts.md)
 
 - A real message sent from the deployed Azion function within the time limit.
 - Whether work can continue after the response in that runtime. Spec 005 uses this to hide timing differences.
+
+## Evidence: work after the response (2026-12-24)
+
+**Observed, local only.** A temporary Next.js 16.0.10 application, outside the repository, was built with `azion build` (Azion CLI 4.29.0, `opennextjs` preset) and served by `azion dev`.
+
+| Case | Response | Work ran |
+| --- | --- | --- |
+| Route handler, `after()` waiting 3 s | 15 ms | 3.0 s after the response |
+| Route handler, `after()` waiting 15 s | 10 ms | 15.0 s after the response |
+| Server Action, `after()` waiting 3 s | 30 ms | 3.0 s after the response |
+| Control: un-awaited promise without `after()`, 3 s | 12 ms | 3.0 s after the response |
+
+The control also completed, so `azion dev` keeps the process alive whether or not the runtime is told about pending work. This shows that `after()` does not delay the response or fail here. It does not show that the deployed runtime keeps the function alive.
+
+In the same probe, `sendEmail` ran against a local HTTP server and returned the expected results for 200, 302, 429, no answer (timeout), and a closed port.
+
+**Documented or read in code, not observed on Azion.**
+
+- Azion's [handlers reference](https://www.azion.com/en/documentation/devtools/runtime/api-reference/handlers/) says `ctx.waitUntil(promise)` "extends the execution until `promise` settles". Its [limits page](https://www.azion.com/en/documentation/platform/functions/limits/) gives 2 s of CPU time per invocation and a 120 s response time, and states no limit for work after the response.
+- The installed Azion OpenNext wrapper (`@aziontech/opennextjs-azion`) passes `ctx.waitUntil` to OpenNext 4.1.15, which exposes it to Next.js as the request context that [`after`](https://nextjs.org/docs/app/api-reference/functions/after) uses.
+- Next.js describes `after` as best-effort: no retry, and the work stops if the server stops.
+
+**Conclusion.** The integration path exists and behaves locally, but the question stays open until a deployed function shows delayed work completing. Until then, Spec 005 recovery can rely only on the same minimum response time for every request.
