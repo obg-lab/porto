@@ -11,6 +11,7 @@ import { startPorto } from "../functional/server";
 import {
   accessible, capture, type Harness, noSidewaysScroll, panelHarness, review, row, tabTo,
 } from "./admin-support";
+import { assertAccessible } from "./support";
 
 type Account = { id: string; name: string; email: string };
 let porto: Awaited<ReturnType<typeof startPorto>>;
@@ -396,13 +397,15 @@ test("loading, failures, and the second factor reset are shown as such", async (
   assert.deepEqual(domain.errors, [], "errors on the console");
 });
 
-test("the public start page is in Portuguese and leads to the panel", async () => {
+test("the public start page shows only Porto's mark, name and tagline", async () => {
   const page = (await domain.chromium.session()).page;
   await domain.visit(page, "/");
   await page.getByRole("heading", { level: 1, name: "Porto" }).waitFor();
-  assert.equal(await page.locator("html").getAttribute("lang"), "pt-BR");
-  await accessible(page, "start page");
+  assert.equal((await page.getByRole("main").innerText()).replace(/\s+/g, " ").trim(), "Porto next gen community manager");
+  assert.equal(await page.getByText("next gen community manager").getAttribute("lang"), "en", "read aloud in English");
+  assert.equal(await page.locator("main img").evaluateAll((images) =>
+    images.length > 0 && images.every((image) => (image as HTMLImageElement).naturalWidth > 0)), true, "the mark loads");
+  await assertAccessible(page, "start page");
+  await noSidewaysScroll(page, "start page");
   await capture(page, "start");
-  await page.getByRole("link", { name: "Administrar a comunidade" }).click();
-  await page.waitForURL(/\/sso\/sign-in\?return_to=%2Fadmin$/);
 });

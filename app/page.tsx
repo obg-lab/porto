@@ -1,15 +1,18 @@
-import Link from "next/link";
-import "./admin/admin.css";
+import Image from "next/image";
+import { Manrope } from "next/font/google";
+import styles from "./page.module.css";
 
-// Members reach Porto from the application they want to use. "Minha conta" (Spec 005) is all there is here.
+const heading = Manrope({ variable: "--font-heading", subsets: ["latin"] });
+
+// Only says whose address this is. Members arrive from an application, administrators at /admin.
 export default function Home() {
   return (
-    <main className="admin denied empty">
-      <h1>Porto</h1>
-      <p>Uma conta para acessar os espaços da sua comunidade.</p>
-      <p>Para entrar, abra o aplicativo que você quer usar. O Porto pede seu e-mail e sua senha quando precisar.</p>
-      <Link className="button secondary" href="/account">Minha conta</Link>
-      <Link className="button secondary" href="/admin">Administrar a comunidade</Link>
+    <main className={`${styles.page} ${heading.variable}`}>
+      <div className={styles.doorway}>
+        <Image unoptimized priority alt="" src="/porto-mark.svg" width={88} height={88} />
+        <h1>Porto</h1>
+        <p lang="en">next gen community manager</p>
+      </div>
     </main>
   );
 }

@@ -11,7 +11,6 @@ An administrator signs in with a password and a second factor. The first visit s
 ## How to get to it (user POV)
 
 - Open `/admin`, or any page under it, while signed out.
-- Choose the link to the panel on the start page, `/`.
 
 ## Driving it with pnpm verify
 
