@@ -2,13 +2,16 @@ import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 import { drizzle } from "drizzle-orm/tursodatabase-serverless";
 import { type Config, Connection, Session, Statement } from "@tursodatabase/serverless";
 import { drizzleLogger, log } from "../logging";
+import { queueLocalWrites } from "./local-writes";
 
 const options = { jit: false, paramsInErrors: false, logger: drizzleLogger };
 
 export async function openLocalDatabase(url: string) {
   const local = await import("drizzle-orm/libsql/sqlite3");
   log("debug", "database.driver_selected", { driver: "local_libsql" });
-  return local.drizzle({ connection: { url }, ...options });
+  const db = local.drizzle({ connection: { url }, ...options });
+  queueLocalWrites(db.$client, url);
+  return db;
 }
 
 const noLock = { acquire: async () => {}, release: () => {} };

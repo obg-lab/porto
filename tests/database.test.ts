@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { openDatabase, openLocalDatabase } from "../src/identity/database";
 import { user } from "../src/identity/schema";
 
@@ -133,4 +134,27 @@ test("migrations do not drop or rebuild existing tables", async () => {
     const migration = await readFile(`drizzle/${name}/migration.sql`, "utf8");
     assert.doesNotMatch(migration, /DROP TABLE|RENAME TO|foreign_keys/i, name);
   }
+});
+
+test("local writes wait for another connection's transaction without blocking it", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "porto-busy-"));
+  const url = `file:${join(directory, "test.db")}`;
+  const [first, second] = [await openLocalDatabase(url), await openLocalDatabase(url)];
+  t.after(async () => {
+    first.$client.close();
+    second.$client.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await first.run(sql`create table entry (id integer primary key)`);
+  const held = first.transaction(async (tx) => {
+    await tx.run(sql`insert into entry values (1)`);
+    await new Promise((done) => setTimeout(done, 150));
+  }, { behavior: "immediate" });
+  await Promise.all([
+    held,
+    second.run(sql`insert into entry values (2)`),
+    second.transaction(async (tx) => { await tx.run(sql`insert into entry values (3)`); }, { behavior: "immediate" }),
+  ]);
+  assert.equal((await second.all(sql`select id from entry`)).length, 3);
+  await assert.rejects(async () => second.run(sql`insert into entry values (3)`), "other errors are not retried");
 });
