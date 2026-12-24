@@ -29,5 +29,6 @@ Headings use Manrope, everything else Inter. Body 15 px; labels 14 px; nothing u
 - A wide matrix scrolls inside its card with the row header fixed; below 640 px it shows one row at a time.
 - A notice about an action that ended on another page shows once ([once-notice.tsx](app/admin/_components/once-notice.tsx)).
 - A refused deletion lists what to remove first, with links.
+- Every screen, member pages included, uses the whole window. Only text and forms keep a reading width: on a computer, sign-in pairs a full-height brand side with the form, and **Minha conta** places its cards in columns.
 - Controls are at least 44 px high (36 px for a secondary action inside a row).
 - Link a navigation item only when its page exists ([navigation.ts](src/admin/navigation.ts)).

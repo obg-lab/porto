@@ -11,7 +11,7 @@ import { startPorto } from "../functional/server";
 import {
   accessible, capture, type Harness, noSidewaysScroll, panelHarness, review, row, tabTo,
 } from "./admin-support";
-import { assertAccessible } from "./support";
+import { assertAccessible, assertFillsWindow } from "./support";
 
 type Account = { id: string; name: string; email: string };
 let porto: Awaited<ReturnType<typeof startPorto>>;
@@ -53,6 +53,7 @@ test("a new installation shows the steps left and says what resources and groups
   ]);
   assert.ok(!(await page.locator("main").innerText()).includes("sem nenhum acesso"));
   await accessible(page, "overview of a new installation");
+  await assertFillsWindow(page, "overview");
   await capture(page, "overview-first-use");
 
   await page.getByRole("navigation", { name: "Administração" }).getByRole("link", { name: "Grupos e recursos" }).click();
@@ -407,5 +408,6 @@ test("the public start page shows only Porto's mark, name and tagline", async ()
     images.length > 0 && images.every((image) => (image as HTMLImageElement).naturalWidth > 0)), true, "the mark loads");
   await assertAccessible(page, "start page");
   await noSidewaysScroll(page, "start page");
+  await assertFillsWindow(page, "start page");
   await capture(page, "start");
 });

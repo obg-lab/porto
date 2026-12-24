@@ -65,7 +65,7 @@
 .admin .account p { display: grid; line-height: 1.35; font-size: .875rem; }
 .admin .account span { color: #b7d0cc; font-size: .8125rem; }
 .admin .topbar { background: var(--paper); border-bottom: 1px solid var(--line); padding: 1.125rem 2rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
-.admin main { padding: 2rem; max-width: 70rem; display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.admin main { padding: 2rem; display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .admin main:focus { outline: none; }
 .admin .lead { color: var(--muted); margin-top: -.75rem; max-width: 70ch; }
 .admin .page-head { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }

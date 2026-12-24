@@ -151,13 +151,31 @@ export async function assertAccessible(page: Page, state: string) {
   assert.deepEqual(violations, [], state);
 }
 
-/** Checks the screen at 360 px, and saves it at the three reviewed widths when `shots` is a directory. */
+/** The page's frame reaches both sides of a computer's window, and its text and forms stay on screen. */
+export async function assertFillsWindow(page: Page, state: string) {
+  const before = page.viewportSize()!;
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [left, right, content] = await page.evaluate(() => {
+      const main = document.querySelector("main")!.getBoundingClientRect();
+      return [main.left, main.right, document.documentElement.scrollWidth];
+    });
+    assert.ok(left <= 240 && right >= width - 20, `${state}: main goes from ${left} to ${right} px in a ${width} px window`);
+    assert.ok(content <= width, `${state}: ${content} px of content in ${width} px`);
+  }
+  await page.setViewportSize(before);
+}
+
+/** Checks the screen at 360 px and across a computer's window, and saves it at the three reviewed widths when `shots` is a directory. */
 export async function reviewScreen(page: Page, state: string, shots?: string) {
   const before = page.viewportSize()!;
   await page.setViewportSize({ width: 360, height: 800 });
   const [content, window] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
   assert.ok(content <= window, `${state}: ${content} px of content in ${window} px`);
   await assertAccessible(page, state);
+  await assertFillsWindow(page, state);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await assertAccessible(page, `${state} on a computer`);
   for (const width of shots ? [360, 768, 1440] : []) {
     await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
     await page.screenshot({
