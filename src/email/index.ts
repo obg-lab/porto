@@ -55,6 +55,7 @@ async function resend(config: EmailConfig & { provider: "resend" }, email: Email
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
         "Content-Type": "application/json",
+        "User-Agent": "porto", // Resend refuses a request without one.
         "Idempotency-Key": email.idempotencyKey,
       },
       body: JSON.stringify({ from: config.from, to: [email.to], ...content }),

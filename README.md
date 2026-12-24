@@ -118,13 +118,13 @@ Every user endpoint requires a Bearer JWT. The API does not store sessions or is
 
 See the [OpenAPI 3.1 reference](docs/openapi.json) for request and response schemas, authentication, and error examples, and [Spec 001](docs/specs/001-admin-api.md) for authorization rules and acceptance criteria. Update the OpenAPI document in the same change as any API contract change.
 
-Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. `pnpm test:functional` sends HTTP requests to a disposable Porto and needs `openssl`. `pnpm test:e2e` also needs Chromium (`pnpm exec playwright install chromium`), the Azion CLI, and a checkout of [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) with its dependencies installed, at `../fastmcp-oauth` or in `PORTO_MCP_POC_DIR`. Neither reads your `.env`. Before exposing the API publicly, enforce HTTPS and configure rate limiting on the login route at your ingress.
+Run `pnpm test` for the administrative API integration tests, `pnpm lint` for static checks, and `pnpm build` for a production build. `pnpm test:functional` sends HTTP requests to a disposable Porto and needs `openssl`. `pnpm test:e2e` also needs Chromium (`pnpm exec playwright install chromium`), the Azion CLI, and a checkout of [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) with its dependencies installed, at `../fastmcp-oauth` or in `PORTO_MCP_POC_DIR`. Neither reads your `.env`. Before exposing the API publicly, enforce HTTPS and configure rate limiting at your ingress for every route that takes credentials, including password recovery. On Azion, the `firewall` section of [`azion.config.cjs`](azion.config.cjs) does this: 20 `POST` requests per minute for each client IP on each edge node, except `/oauth/`. It is configuration, applied by the deploy, not application code.
 
 `scripts/verify-deployment.mjs` checks a running deployment. It needs the owner's second factor already set up and `PORTO_VERIFY_OWNER_CODE` with a current code or an unused recovery code; see the top of the script for its other settings.
 
 ### Invitations and email
 
-Set the `PORTO_EMAIL_*` variables in [`.env.example`](.env.example) to send invitations, verification links, password recovery links, and notices through Resend (see [ADR 002](docs/adr/002-transactional-email.md)). The provider receives recipients' addresses and single-use links. For local development, `PORTO_EMAIL_PROVIDER=outbox` writes messages to `.porto-outbox/`. Without email, sign-in works; an invitation is kept with `delivery: "failed"`.
+Set the `PORTO_EMAIL_*` variables in [`.env.example`](.env.example) to send invitations, verification links, password recovery links, and notices through Resend (see [ADR 002](docs/adr/002-transactional-email.md)). The provider receives recipients' addresses and single-use links. A sender on Resend's own `resend.dev` domain is for testing: it delivers only to the address of the Resend account, so invite members only after verifying your own domain. Quotas are the provider's: Resend's free plan allowed 100 emails per day (reset at 00:00 UTC) and 3,000 per month when checked on 2026-12-24. Invitations, verification, recovery, and notices share them, so a large batch of invitations can stop password recovery for the rest of the day. An invitation refused this way shows `delivery: "failed"` and can be sent again; a recovery request gives its usual answer and only the log shows the failure (`rate_limited`). For local development, `PORTO_EMAIL_PROVIDER=outbox` writes messages to `.porto-outbox/`. Without email, sign-in works; an invitation is kept with `delivery: "failed"`.
 
 Accounts created by the seed or the API have unverified addresses, and only a verified address can receive a recovery link. Changing a password rejects the account's older administrative tokens. When upgrading, run `pnpm db:migrate` before starting the new version: it adds the tables for invitations and links.
 
@@ -132,13 +132,13 @@ Accounts created by the seed or the API have unverified addresses, and only a ve
 
 `GET /api/admin/auth-events` lists sign-ins, sign-outs, second-factor, invitation, email, and password events, and access and client changes, newest first. It needs an `owner` or `community_admin` token; see the [OpenAPI reference](docs/openapi.json) for its filters and [Spec 007](docs/specs/007-authentication-history.md) for what each role can see. A `community_admin` does not see events about owners or about deleted accounts.
 
-Events are kept for `PORTO_HISTORY_RETENTION_DAYS` days: 180 by default, from 30 to 730. Porto has no background worker, so **nothing is deleted until you run** the purge, for example once a day from your scheduler, with the same database settings as the app:
+Events, and invitations after they are accepted, canceled, or expired, are kept for `PORTO_HISTORY_RETENTION_DAYS` days: 180 by default, from 30 to 730. Porto has no background worker, so **nothing is deleted until you run** the purge, for example once a day from your scheduler, with the same database settings as the app:
 
 ```sh
 pnpm db:purge-history
 ```
 
-It deletes expired events in batches, prints how many, and is safe to run again. It keeps the sign-ins of sessions that are still active, which Porto needs to send sign-out notices. The default period is a product choice, not legal advice: set the one that applies to your community.
+It deletes both, prints how many of each, and is safe to run again. It keeps the sign-ins of sessions that are still active, which Porto needs to send sign-out notices. The default period is a product choice, not legal advice: set the one that applies to your community.
 
 ### API logging
 

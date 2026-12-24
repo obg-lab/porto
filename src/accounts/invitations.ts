@@ -46,6 +46,17 @@ const withStatus = (status: InvitationStatus, now: Date): SQL => ({
   pending: and(isNull(invitation.acceptedAt), isNull(invitation.canceledAt), gt(invitation.expiresAt, now))!,
 })[status];
 
+/** Deletes invitations accepted, canceled or expired before the period, with any link left, and returns how many. */
+export async function purgeInvitations(db: Database, days: number, now = new Date()) {
+  const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const deleted = await db.delete(invitation).where(or(
+    lt(invitation.acceptedAt, cutoff),
+    lt(invitation.canceledAt, cutoff),
+    and(isNull(invitation.acceptedAt), isNull(invitation.canceledAt), lt(invitation.expiresAt, cutoff)),
+  )).returning({ id: invitation.id });
+  return deleted.length;
+}
+
 const canGrant = (actor: Group, group: Group) => actor === "owner" || (actor === "community_admin" && group !== "owner");
 
 export function createInvitations(db: Database, options: { email?: EmailOptions } = {}) {

@@ -1,6 +1,7 @@
 import { loadEnvConfig } from "@next/env";
 import { migrate as migrateLocal } from "drizzle-orm/libsql/migrator";
 import { migrate as migrateTurso } from "drizzle-orm/tursodatabase-serverless/migrator";
+import { purgeInvitations } from "../src/accounts/invitations";
 import { openLocalDatabase, openTursoDatabase } from "../src/identity/database";
 import { purgeHistory } from "../src/history/service";
 import { authConfig, databaseConfig, historyRetentionDays, logoutUrls, seedCredentials } from "../src/identity/env";
@@ -40,8 +41,9 @@ async function main() {
       }[result]);
       if (result === "not_an_owner") process.exitCode = 1;
     } else if (command === "purge-history") {
-      const deleted = await purgeHistory(connection.db, retentionDays);
-      console.log(`Deleted ${deleted} history events older than ${retentionDays} days.`);
+      const events = await purgeHistory(connection.db, retentionDays);
+      const invitations = await purgeInvitations(connection.db, retentionDays);
+      console.log(`Deleted ${events} history events and ${invitations} closed invitations older than ${retentionDays} days.`);
     } else {
       const created = await createIdentity(connection.db, authConfig()).seed(seedCredentials);
       console.log(created ? "Initial owner created." : "An owner already exists; no changes made.");

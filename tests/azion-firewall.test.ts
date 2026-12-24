@@ -36,6 +36,11 @@ test("Azion rate limits every request that can submit credentials", () => {
     "/api/admin/auth/%6Cogin",
     "/sso/sign-in",
     "/sso/sign-in?client_id=x&sig=y",
+    "/sso/recovery",
+    "/sso/recovery?client_id=x&sig=y",
+    "/reset-password",
+    "/invite",
+    "/account",
     // Next.js forwards a Server Action posted to any other page, including a missing one.
     "/",
     "/missing",

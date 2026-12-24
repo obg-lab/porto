@@ -28,6 +28,9 @@ Invitations and password recovery in [Spec 005](../specs/005-member-accounts.md)
 - A successful API response means the provider accepted the message, not that it was delivered. The interface says "sent", never "delivered".
 - Links must not appear in logs. Extend the existing log redaction and test it.
 
+- Quotas belong to the provider's plan and are shared by every message. Resend's [free plan](https://resend.com/docs/knowledge-base/account-quotas-and-limits), checked on 2026-12-24, allows 100 emails per day and 3,000 per month and answers `429` above that. Porto's own limit of 100 invitations per hour does not protect that quota: a day's invitations can use up what password recovery needs.
+- A sender on `resend.dev` [delivers only to the Resend account's own address](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain); others get `403`. Resend also [refuses requests without a `User-Agent`](https://resend.com/docs/knowledge-base/403-error-1010), so Porto sends `porto`.
+
 ## To validate
 
 - A real message sent from the deployed Azion function within the time limit.

@@ -91,6 +91,7 @@ Record `invitation_sent`, `invitation_canceled`, `invitation_accepted`, `email_v
 - **Delivery** is `sent` or `failed`. Email that is not configured counts as `failed`; the log names the missing variable.
 - **Resending** works for pending and expired invitations. Whoever resends becomes the inviter whose permission is checked at acceptance. An accepted or canceled invitation returns `409 invitation_closed`.
 - **Canceling** twice returns `204`. Canceling an accepted invitation returns `409 invitation_closed`.
+- **Retention.** An invitation is deleted, with its address, once it has been accepted, canceled, or expired for longer than `PORTO_HISTORY_RETENTION_DAYS` (180 days by default). `pnpm db:purge-history` does this in the same run as the history ([Spec 007](007-authentication-history.md#retention)); pending invitations stay.
 - **Verifying** an address that is already verified returns `409 email_already_verified`. A person can send their own verification link 3 times per hour.
 - **Changing the password** needs a sign-in less than 12 hours old. Ten wrong current passwords in 15 minutes block the change for 15 minutes, counted apart from the second factor.
 - **Administrative tokens** carry `iat` in milliseconds, so a token issued just before a password change is rejected and one issued just after works.
@@ -99,7 +100,7 @@ Record `invitation_sent`, `invitation_canceled`, `invitation_accepted`, `email_v
 - **Link pages** send `Referrer-Policy: no-referrer` as a response header, and remove the token from the address and the history entry once loaded. Only the request that opens the link carries the token in its address, so an ingress access log can still record it.
 - **Minha conta** asks for a new sign-in when the session is older than 12 hours, because changes there need a recent one.
 
-Known limits: a sign-in that checked the old password in the instant before a reset can still create a session; an access token that an application already holds works until it expires, as after any sign-out ([ADR 001](../adr/001-access-model.md)); recovery requests need a rate limit at the ingress, as sign-in does, because each one adds an event; and invitations keep the invited address until someone defines a retention period.
+Known limits: a sign-in that checked the old password in the instant before a reset can still create a session; an access token that an application already holds works until it expires, as after any sign-out ([ADR 001](../adr/001-access-model.md)); and recovery requests depend on a rate limit at the ingress, as sign-in does, because each one adds an event. On Azion, the firewall rule in `azion.config.cjs` covers every `POST` outside `/oauth/`, so it includes recovery; it is not deployed yet.
 
 ## Interface requirements
 

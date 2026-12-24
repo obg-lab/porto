@@ -9,7 +9,7 @@ Specs [001](specs/001-admin-api.md), [002](specs/002-federated-sign-in.md), and 
 Finish these before starting new specs:
 
 - [x] Fix remote queries failing after about 10 idle seconds. The driver reused an expired server stream; each query now uses its own. Verified with a regression test and a local `sqld` server. It is not deployed, and the failure was never reproduced in production.
-- [ ] Deploy login rate limiting and the HTTPS redirect, then verify both on Azion.
+- [ ] Deploy the Azion firewall rule that limits sign-in and password recovery, and the HTTPS redirect, then verify both on Azion.
 - [ ] Verify UserInfo and back-channel logout from the deployed function.
 
 ## Definition of done

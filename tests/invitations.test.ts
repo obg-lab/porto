@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
+import { purgeInvitations } from "../src/accounts/invitations";
 import { accountAttempt, accountLink, invitation, user } from "../src/identity/schema";
 import { emails, failure, fixture, password } from "./accounts-support";
 
@@ -189,4 +190,35 @@ test("when sending fails or email is not configured, the invitation stays and re
   await unconfigured.signIn(emails.member);
   assert.equal((await unconfigured.db.select().from(invitation)
     .where(and(eq(invitation.id, kept.id), eq(invitation.delivery, "failed")))).length, 1);
+});
+
+test("the purge deletes only invitations closed before the period, with their links", async (t) => {
+  const porto = await fixture(t);
+  const now = new Date("2026-06-01T00:00:00.000Z");
+  const ago = (days: number, extra = 0) => new Date(now.getTime() - days * 86_400_000 + extra);
+  const row = (id: string, more: Partial<typeof invitation.$inferInsert>) => ({
+    id, email: `${id}@example.test`, group: "member" as const, inviterId: porto.ids.owner, deliveryId: id,
+    delivery: "sent" as const, createdAt: ago(90), expiresAt: ago(83), ...more,
+  });
+  await porto.db.insert(invitation).values([
+    row("accepted-old", { acceptedAt: ago(30, -1) }),
+    row("canceled-old", { canceledAt: ago(30, -1) }),
+    row("expired-old", { expiresAt: ago(30, -1) }),
+    // The period counts from the day it closed, not from the day it was sent.
+    row("accepted-recent", { acceptedAt: ago(30) }),
+    row("canceled-recent", { canceledAt: ago(30) }),
+    row("expired-recent", { expiresAt: ago(30) }),
+    // Canceled long after it expired.
+    row("canceled-after-expiry", { canceledAt: ago(1) }),
+    row("pending", { expiresAt: ago(-1) }),
+  ]);
+  await porto.db.insert(accountLink).values(["expired-old", "pending"].map((id) => ({
+    id, purpose: "invitation" as const, tokenHash: id, invitationId: id, expiresAt: ago(-1),
+  })));
+  assert.equal(await purgeInvitations(porto.db, 30, now), 3);
+  const left = await porto.db.select({ id: invitation.id }).from(invitation);
+  assert.deepEqual(left.map(({ id }) => id).sort(),
+    ["accepted-recent", "canceled-after-expiry", "canceled-recent", "expired-recent", "pending"]);
+  assert.deepEqual((await porto.db.select({ id: accountLink.id }).from(accountLink)).map(({ id }) => id), ["pending"]);
+  assert.equal(await purgeInvitations(porto.db, 30, now), 0, "safe to run twice");
 });

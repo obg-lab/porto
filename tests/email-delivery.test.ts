@@ -97,6 +97,8 @@ test("uses Resend's endpoint and leaves redirects alone by default", async (t) =
   assert.equal(result.status, "sent");
   assert.equal(calls[0][0], "https://api.resend.com/emails");
   assert.equal(calls[0][1].redirect, "manual");
+  // Resend answers 403 to a request without one, and not every runtime adds it.
+  assert.equal(new Headers(calls[0][1].headers).get("user-agent"), "porto");
 });
 
 test("an error answer becomes a safe category, after one attempt", async (t) => {

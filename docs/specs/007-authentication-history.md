@@ -58,7 +58,7 @@ Return `400` for an invalid, unknown, or repeated filter, an invalid cursor, or 
 
 - Keep events for 180 days by default. `PORTO_HISTORY_RETENTION_DAYS` accepts 30 to 730.
 - The minimum protects a dependency: Porto uses recent `federated_sign_in` events to find which clients to notify on sign-out, and a browser session can last 7 days.
-- Porto has no background worker. The operator schedules `pnpm db:purge-history`, which deletes expired events in batches and prints the count. Document that nothing is deleted until it runs.
+- Porto has no background worker. The operator schedules `pnpm db:purge-history`, which deletes expired events in batches and prints the count. The same run deletes closed invitations of that age ([Spec 005](005-member-accounts.md#implementation-decisions)). Document that nothing is deleted until it runs.
 - 180 days is a product default, not legal advice. The operator is responsible for the period that applies to their community.
 
 ## Acceptance criteria
