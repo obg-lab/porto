@@ -21,6 +21,7 @@ Preconditions:
 - **Open.** Run `pnpm verify click link Histórico`. The heading is `Histórico`.
 - **By person.** Run `pnpm verify fill "Pessoa (nome ou e-mail)" @ana.email`, `pnpm verify press Enter`, `pnpm verify expect "Pessoa: Ana Lima"`, `pnpm verify expect "Ana Lima aceitou o convite"`, and `pnpm verify shot history-person`.
 - **By category.** Run `pnpm verify choose Categoria "Entradas e saídas"`, `pnpm verify click button Filtrar`, `pnpm verify gone "Ana Lima aceitou o convite"`, and `pnpm verify shot history-filtered`.
+- **On a phone.** Below 640 px only the person field shows. `Mais filtros` opens the others and counts the ones in use; the member list works the same way.
 
 ## Gotchas
 

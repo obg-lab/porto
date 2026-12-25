@@ -351,6 +351,35 @@ test("at 360 px the navigation collapses and no task needs sideways scrolling", 
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
+test("at 360 px the filters wait behind a button, which says how many are in use", async () => {
+  const page = pages.owner;
+  const role = page.getByLabel("Papel administrativo");
+  const more = page.getByRole("button", { name: /^Mais filtros/ });
+  await visit(page, "/admin/members");
+  assert.equal(await more.isVisible(), false, "a computer shows every filter");
+  assert.equal(await role.isVisible(), true);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByLabel("Buscar por nome ou e-mail").waitFor();
+  assert.equal(await role.isVisible(), false);
+  const top = await page.locator("table.people tbody tr").first().evaluate((element) => element.getBoundingClientRect().top + scrollY);
+  assert.ok(top < 740, `the list starts at ${top} px, past the first screen`);
+  assert.equal(await more.getAttribute("aria-expanded"), "false");
+  await accessible(page, "closed filters at 360");
+  await more.click();
+  assert.equal(await more.getAttribute("aria-expanded"), "true");
+  await role.selectOption("community_admin");
+  await noSidewaysScroll(page, "open filters");
+  await accessible(page, "open filters at 360");
+  await capture(page, "members-filters-open");
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  await page.waitForURL((url) => url.searchParams.get("group") === "community_admin");
+  await page.getByRole("button", { name: "Mais filtros (1)" }).waitFor();
+  await role.waitFor({ state: "hidden" });
+  await page.getByRole("link", { name: "Limpar filtros" }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 test("at 360 px each person takes a few lines, and a notice about a change shows once", async () => {
   const page = pages.owner;
   await page.setViewportSize({ width: 360, height: 740 });

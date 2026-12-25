@@ -24,7 +24,7 @@ Headings use Manrope, everything else Inter. Body 15 px; labels 14 px; nothing u
 - State is never color alone: add an icon and a word.
 - A change that gives or removes access always uses `ChangeReview`. Other destructive actions use an alert dialog that says what is lost.
 - Forms open in place. Keep typed values on error, show the message by the field, and focus the first invalid one.
-- Lists keep search and filters in the URL. Below 640 px table rows become labelled blocks; below 1024 px the navigation collapses behind **Menu**. In a list of people the labels stay inline and empty values are left out, so each person takes a few lines.
+- Lists keep search and filters in the URL. Below 640 px every filter after the search field waits behind **Mais filtros**, with the number in use. Below 640 px table rows become labelled blocks; below 1024 px the navigation collapses behind **Menu**. In a list of people the labels stay inline and empty values are left out, so each person takes a few lines.
 - A count of zero is neutral: the amber and mint tones mean that something is lost or gained.
 - A wide matrix scrolls inside its card with the row header fixed; below 640 px it shows one row at a time.
 - A notice about an action that ended on another page shows once ([once-notice.tsx](app/admin/_components/once-notice.tsx)).

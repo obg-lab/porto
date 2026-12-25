@@ -205,6 +205,18 @@ test("the history is closed to others, and fits 360 px", async () => {
   await h.visit(page, `/admin/history?userId=${people.ana.id}`);
   await noSidewaysScroll(page, "history at 360");
   await accessible(page, "history at 360");
+  const more = page.getByRole("button", { name: /^Mais filtros/ });
+  assert.equal(await page.getByLabel("Categoria").isVisible(), false);
+  await page.getByText(`Pessoa: ${people.ana.name}`).waitFor();
+  await more.click();
+  await page.getByLabel("A partir de").fill("2026-05-01T00:00");
+  await page.getByLabel("Antes de").fill("2026-04-01T00:00");
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  // A mistake in a hidden field opens the filters, or nobody would see it.
+  await page.getByText("O fim do período precisa ser depois do início.").waitFor();
+  await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.name === "toLocal");
+  await noSidewaysScroll(page, "open history filters at 360");
+  await accessible(page, "open history filters at 360");
   await page.setViewportSize({ width: 1280, height: 720 });
   assert.deepEqual(h.errors, [], "errors on the console");
 });

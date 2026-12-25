@@ -19,3 +19,4 @@ export const PlusIcon = icon("M10 4v12M4 10h12");
 export const CloseIcon = icon("M5 5l10 10M15 5 5 15");
 export const BackIcon = icon("M16 10H4M9 5l-5 5 5 5");
 export const MenuIcon = icon("M3 5h14M3 10h14M3 15h14");
+export const ChevronIcon = icon("M5 7.5l5 5 5-5");

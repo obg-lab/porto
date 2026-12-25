@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { HistoryFilters } from "@/src/admin/history";
+import { MoreFilters } from "../_components/more-filters";
 
 type Option = { value: string; label: string };
 type Props = {
@@ -74,45 +75,47 @@ export function HistoryFilterForm(props: Props) {
           aria-invalid={personError ? true : undefined} aria-describedby={personError ? "person-error" : undefined} />
         {personError ? <span id="person-error" data-slot="field-error">{personError}</span> : null}
       </div>
-      <label>Categoria
-        <select name="category" value={category} onChange={(event) => setCategory(event.target.value)}>
-          <option value="">Todas</option>
-          {categories.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-        </select>
-      </label>
-      <label>Evento
-        {/* Remounted with the category, so a type from another one cannot stay selected. */}
-        <select key={category} name="type" defaultValue={types.some((entry) => entry.types.some((type) => type.value === filters.type)) ? filters.type : ""}>
-          <option value="">Todos</option>
-          {types.map((entry) => (
-            <optgroup key={entry.value} label={entry.label}>
-              {entry.types.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <label>Resultado
-        <select name="outcome" defaultValue={filters.outcome ?? ""}>
-          <option value="">Todos</option>
-          {outcomes.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-        </select>
-      </label>
-      <label>Aplicativo
-        <select name="clientId" defaultValue={filters.clientId ?? ""}>
-          <option value="">Todos</option>
-          {unknownApp ? <option value={chosenApp}>Aplicativo excluído</option> : null}
-          {applications.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
-        </select>
-      </label>
-      <label>A partir de
-        <input ref={from} type="datetime-local" name="fromLocal" />
-      </label>
-      <div className="field">
-        <label htmlFor="history-to">Antes de</label>
-        <input id="history-to" ref={to} type="datetime-local" name="toLocal" aria-invalid={periodError ? true : undefined}
-          aria-describedby={periodError ? "period-error" : undefined} />
-        {periodError ? <span id="period-error" data-slot="field-error">{periodError}</span> : null}
-      </div>
+      <MoreFilters active={Object.keys(search).filter((name) => name !== "userId").length} invalid={Boolean(periodError)}>
+        <label>Categoria
+          <select name="category" value={category} onChange={(event) => setCategory(event.target.value)}>
+            <option value="">Todas</option>
+            {categories.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+          </select>
+        </label>
+        <label>Evento
+          {/* Remounted with the category, so a type from another one cannot stay selected. */}
+          <select key={category} name="type" defaultValue={types.some((entry) => entry.types.some((type) => type.value === filters.type)) ? filters.type : ""}>
+            <option value="">Todos</option>
+            {types.map((entry) => (
+              <optgroup key={entry.value} label={entry.label}>
+                {entry.types.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label>Resultado
+          <select name="outcome" defaultValue={filters.outcome ?? ""}>
+            <option value="">Todos</option>
+            {outcomes.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+          </select>
+        </label>
+        <label>Aplicativo
+          <select name="clientId" defaultValue={filters.clientId ?? ""}>
+            <option value="">Todos</option>
+            {unknownApp ? <option value={chosenApp}>Aplicativo excluído</option> : null}
+            {applications.map((app) => <option key={app.id} value={app.id}>{app.name}</option>)}
+          </select>
+        </label>
+        <label>A partir de
+          <input ref={from} type="datetime-local" name="fromLocal" />
+        </label>
+        <div className="field">
+          <label htmlFor="history-to">Antes de</label>
+          <input id="history-to" ref={to} type="datetime-local" name="toLocal" aria-invalid={periodError ? true : undefined}
+            aria-describedby={periodError ? "period-error" : undefined} />
+          {periodError ? <span id="period-error" data-slot="field-error">{periodError}</span> : null}
+        </div>
+      </MoreFilters>
       <div className="filter-actions">
         <button type="submit" className="button secondary" disabled={pending}>{pending ? "Filtrando…" : "Filtrar"}</button>
         {filtered ? <Link className="text-link" href="/admin/history">Limpar filtros</Link> : null}

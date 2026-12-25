@@ -18,7 +18,7 @@ Out of scope: plans, payments, more than one community, community creation, whit
 ## Browser access
 
 - **Same sign-in as members.** The panel uses the Porto browser session from [Spec 002](002-federated-sign-in.md). There is no separate administrator account or cookie.
-- **Direct sign-in.** The sign-in page now works only when an application starts it. Add a direct mode that returns to an internal path from a fixed list: `/admin` or `/account`, with their subpaths. Reject any other destination.
+- **Direct sign-in.** The sign-in page now works only when an application starts it. Add a direct mode that returns to an internal path from a fixed list: `/admin` or `/account`, with their subpaths. Reject any other destination. Opened with no destination and no application, the page leads to `/account`.
 - **Every request** reads the current role from the database and checks the second factor from [Spec 009](009-multi-factor-authentication.md). A layout or hidden button is not an authorization check.
 - **Session age.** A panel request more than 12 hours after sign-in requires signing in again, although the Porto session lasts longer for connected applications.
 - **Not an administrator.** Show "Você não tem acesso à administração" with a sign-out action. Do not redirect in a loop.
@@ -104,6 +104,7 @@ Use the frames for layout, tone, and components. This spec decides content and b
 ## Implementation decisions
 
 - **Visão geral** shows the setup steps until all four are done, and accounts without access only after that. "Dar acesso a um recurso" is done when some account has access, not when a grant exists. The count of accounts without access includes administrators.
+- Below 640 px, the member list and the history show the search field first and keep the other filters behind "Mais filtros", which counts the ones in use. An error in one of them opens the group.
 - The member list also filters by "Concessão manual de" and "Acesso", because the counts link to those lists. The REST API does not accept these two filters.
 - Linking a resource to an application has no review; unlinking one does, and lists up to 100 people. A `community_admin` is told that owners may be affected, not who they are.
 - Administrators see the sign-out addresses that the operator allowed. Addresses with credentials or a query are hidden.

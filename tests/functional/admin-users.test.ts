@@ -91,3 +91,17 @@ test("a community_admin cannot see or change owner accounts", async () => {
   }), 403, "forbidden");
   await login(admin.email, admin.password);
 });
+
+test("nobody can create their own account: only an invitation or an administrator does", async () => {
+  const token = await ownerToken();
+  const email = `intruder-${unique()}@example.test`;
+  const body = { name: "Intruder", email, password: "long-enough-password", callbackURL: "/account" };
+  for (const path of ["/oauth/sign-up/email", "/oauth/sign-up", "/api/auth/sign-up/email", "/api/admin/auth/sign-up/email"]) {
+    const response = await fetch(`${process.env.PORTO_TEST_ORIGIN}${path}`, {
+      method: "POST", headers: { "content-type": "application/json", origin: process.env.PORTO_TEST_ORIGIN! }, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 404, path);
+  }
+  const found = expectStatus(await api("GET", `/api/admin/users?q=${email}`, { token }), 200);
+  assert.deepEqual(found.users, []);
+});

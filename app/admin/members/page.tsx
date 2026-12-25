@@ -6,6 +6,7 @@ import { loadMembers } from "@/src/admin/panel";
 import { groups } from "@/src/identity/groups";
 import { AccessDenied } from "../_components/access-denied";
 import { PlusIcon } from "../_components/icons";
+import { MoreFilters } from "../_components/more-filters";
 import { OnceNotice } from "../_components/once-notice";
 import { requireAdmin, services } from "../_server";
 import { MemberTabs } from "./tabs";
@@ -26,36 +27,38 @@ async function Members({ admin, filters }: { admin: Admin; filters: MemberFilter
         <label className="search">Buscar por nome ou e-mail
           <input type="search" name="q" defaultValue={filters.q} maxLength={254} />
         </label>
-        <label>Papel administrativo
-          <select name="group" defaultValue={filters.group ?? ""}>
-            <option value="">Todos</option>
-            {roles.map((role) => <option key={role} value={role}>{role === "member" ? "Sem papel administrativo" : roleNames[role]}</option>)}
-          </select>
-        </label>
-        <label>Grupo de membros
-          <select name="memberGroupId" defaultValue={filters.memberGroupId ?? ""}>
-            <option value="">Todos</option>
-            {data.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-          </select>
-        </label>
-        <label>Recurso liberado
-          <select name="resourceId" defaultValue={filters.resourceId ?? ""}>
-            <option value="">Todos</option>
-            {data.resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
-          </select>
-        </label>
-        <label>Concessão manual de
-          <select name="directResourceId" defaultValue={filters.directResourceId ?? ""}>
-            <option value="">Qualquer ou nenhuma</option>
-            {data.resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
-          </select>
-        </label>
-        <label>Acesso
-          <select name="access" defaultValue={filters.access ?? ""}>
-            <option value="">Todos</option>
-            <option value="none">Sem nenhum acesso</option>
-          </select>
-        </label>
+        <MoreFilters active={Object.keys(search).filter((name) => name !== "q").length}>
+          <label>Papel administrativo
+            <select name="group" defaultValue={filters.group ?? ""}>
+              <option value="">Todos</option>
+              {roles.map((role) => <option key={role} value={role}>{role === "member" ? "Sem papel administrativo" : roleNames[role]}</option>)}
+            </select>
+          </label>
+          <label>Grupo de membros
+            <select name="memberGroupId" defaultValue={filters.memberGroupId ?? ""}>
+              <option value="">Todos</option>
+              {data.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+            </select>
+          </label>
+          <label>Recurso liberado
+            <select name="resourceId" defaultValue={filters.resourceId ?? ""}>
+              <option value="">Todos</option>
+              {data.resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
+            </select>
+          </label>
+          <label>Concessão manual de
+            <select name="directResourceId" defaultValue={filters.directResourceId ?? ""}>
+              <option value="">Qualquer ou nenhuma</option>
+              {data.resources.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
+            </select>
+          </label>
+          <label>Acesso
+            <select name="access" defaultValue={filters.access ?? ""}>
+              <option value="">Todos</option>
+              <option value="none">Sem nenhum acesso</option>
+            </select>
+          </label>
+        </MoreFilters>
         <div className="filter-actions">
           <button type="submit" className="button secondary">Filtrar</button>
           {filtered ? <Link className="text-link" href="/admin/members">Limpar filtros</Link> : null}

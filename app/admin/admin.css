@@ -105,6 +105,8 @@
 .admin .form .actions > :only-child { margin-left: 0; }
 .admin .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .admin .filters label { align-content: end; }
+.admin .filter-fields { display: contents; }
+.admin .more-filters { display: none; }
 .admin .filter-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .admin .pages { display: flex; flex-wrap: wrap; gap: .75rem; }
 .admin .empty { display: grid; gap: 1rem; justify-items: start; padding: 1.5rem; background: #fff; border: 1px solid var(--line); border-radius: .875rem; }
@@ -240,7 +242,13 @@
 
 @media (max-width: 639.98px) {
   .admin h1 { font-size: 1.625rem; }
-  .admin .filters, .admin .impact { grid-template-columns: minmax(0, 1fr); }
+  .admin .impact { grid-template-columns: minmax(0, 1fr); }
+  /* Closed, "Mais filtros" and "Filtrar" share a line; open, the fields come between them. */
+  .admin .filters { display: flex; flex-wrap: wrap; align-items: center; }
+  .admin .filters > label, .admin .filters > .field, .admin .filter-fields > * { flex: 1 1 100%; min-width: 0; }
+  .admin .more-filters { display: inline-flex; }
+  .admin .more-filters[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .admin .filter-fields:not([data-open]) { display: none; }
   .admin .matrix-pick { display: grid; }
   .admin .matrix-scroll { overflow: clip; }
   .admin table.matrix, .admin table.matrix tbody, .admin table.matrix tr, .admin table.matrix th, .admin table.matrix td { display: block; }

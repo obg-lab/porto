@@ -22,6 +22,7 @@ Preconditions:
 - **Setup steps.** Read the overview. Run `pnpm verify expect "Configure sua comunidade"` and `pnpm verify shot panel-overview`. The four setup steps appear.
 - **Sign out.** Choose `Sair`. Run `pnpm verify click button Sair`. The sign-in page appears.
 - **Second visit.** Sign in again. Run `pnpm verify sign-in /admin/members`. After the code, the page is `/admin/members`.
+- **No destination.** `/sso/sign-in` opened on its own, signed out, becomes `/sso/sign-in?return_to=%2Faccount` and shows the form. There is no way to register: accounts come from invitations.
 - **Member refused.** After [Invite a person](./invitations.md), run `pnpm verify sign-in /account --as ana`, `pnpm verify open /admin --as ana`, and `pnpm verify shot panel-refused --as ana`. The heading is `Você não tem acesso à administração`. Leave Ana signed out for the next recipes: `pnpm verify open /account --as ana` and `pnpm verify click button Sair --as ana`.
 
 ## Gotchas

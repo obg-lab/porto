@@ -537,3 +537,12 @@ test("the screens logged no secret and raised no error", async () => {
   for (const [index, secret] of secrets.entries()) assert.ok(!log.includes(secret), `secret ${index} in the log`);
   assert.ok(log.includes("accounts.accept_invitation"), "the actions are traced");
 });
+
+test("the sign-in page opened on its own leads to the visitor's account", async () => {
+  const page = await browser();
+  await visit(page, "/sso/sign-in");
+  await page.waitForURL(`${origin}/sso/sign-in?return_to=%2Faccount`);
+  await page.getByText("Use sua conta do Porto para acessar sua conta.").waitFor();
+  await page.getByLabel("Senha").waitFor();
+  assert.equal(await page.getByRole("link", { name: /criar conta|cadastr/i }).count(), 0, "accounts come from invitations");
+});

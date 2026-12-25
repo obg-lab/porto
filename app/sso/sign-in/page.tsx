@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { returnPath } from "@/src/identity/return-path";
 import { getRuntime } from "@/src/identity/runtime";
 import { SsoShell } from "../_components/shell";
@@ -32,6 +33,8 @@ export default async function SignInPage({ searchParams }: {
     if (Array.isArray(value)) value.forEach((part) => params.append(key, part));
   }
   const query = params.toString();
+  // Opened on its own, for example from a bookmark. The account page asks for sign-in if there is no session.
+  if (!query) redirect("/account");
   // An application's signed request comes first; otherwise the sign-in may be direct, to a path inside Porto.
   const name = query.length <= 4096 && params.has("sig")
     ? await (await getRuntime()).federation.clientName(params.get("client_id")) : null;
