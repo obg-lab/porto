@@ -1,5 +1,5 @@
 export const mcpScope = "mcp:tools";
-export type McpOAuth = { resource: string; accountIds: readonly string[] };
+export type McpOAuth = { resource: string };
 
 export function validMcpResource(value: string) {
   try {

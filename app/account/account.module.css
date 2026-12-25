@@ -1,0 +1,31 @@
+.page {
+  min-height: 100svh;
+  background: #f6f5ef;
+  color: #172f31;
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+}
+.header { display: flex; align-items: center; gap: .75rem; padding: 1rem 1.25rem; background: #fcfbf8; border-bottom: 1px solid #dde5df; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.portal { width: 2.25rem; height: 2.25rem; flex-shrink: 0; border-radius: .5rem; background: #123d43; position: relative; }
+.portal::before, .portal::after { content: ""; position: absolute; left: 50%; bottom: .4rem; transform: translateX(-50%); border: 1.5px solid #d9f58d; border-bottom-width: 0; border-radius: .6rem .6rem 0 0; width: 1.125rem; height: 1.4rem; }
+.portal::after { width: .5rem; height: 1rem; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.5rem 1.25rem 3rem; line-height: 1.5; overflow-wrap: anywhere; }
+/* The page is the frame here: the cards take its columns. */
+.body > section, .body .factor > *, .body .factor section { max-width: none; }
+.body h1 { font-size: 1.75rem; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
+.body section h2 { font-weight: 700; line-height: 1.3; }
+.data dt { font-weight: 600; }
+.data dd { margin-bottom: .625rem; color: #48615e; }
+.factor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.good { color: #245b41; font-weight: 600; }
+.pending { color: #764603; font-weight: 600; }
+.factor section h2 { margin-top: 0; }
+
+@media (min-width: 56rem) {
+  .header { padding-inline: 2.5rem; }
+  .body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; padding: 2.5rem 2.5rem 4rem; }
+  .body > h1, .body > :last-child { grid-column: 1 / -1; }
+  .body h1 { font-size: 2.25rem; }
+}
+@media (min-width: 110rem) {
+  .body { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

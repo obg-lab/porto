@@ -2,15 +2,22 @@
   "name": "nextjs",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.33.2",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings 0",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "test:functional": "tsx tests/functional/run.ts",
+    "test:e2e": "tsx tests/e2e/run.ts",
+    "verify": "tsx tests/verify/cli.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/database.ts migrate",
-    "db:seed": "tsx scripts/database.ts seed"
+    "db:seed": "tsx scripts/database.ts seed",
+    "db:purge-history": "tsx scripts/database.ts purge-history",
+    "owner:reset-mfa": "tsx scripts/database.ts reset-owner-mfa"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.30",
@@ -25,6 +32,7 @@
     "next": "16.0.10",
     "react": "19.2.1",
     "react-dom": "19.2.1",
+    "uqr": "0.1.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,9 +42,11 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.1",
     "drizzle-kit": "1.0.0-rc.6",
     "eslint": "^9",
     "eslint-config-next": "16.0.7",
+    "playwright": "1.65.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

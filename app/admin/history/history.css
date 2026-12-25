@@ -1,0 +1,30 @@
+/* Histórico (Spec 008). Adds to app/admin/admin.css; the tokens come from there. */
+.admin .history-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.admin .history-filters [data-slot="field-error"] { font-weight: 400; }
+.admin .active-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.admin .utc-scope { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+.admin .utc-scope > button { justify-self: end; }
+.admin .utc-scope > button[aria-pressed="true"] { background: var(--mint); border-color: var(--petroleum); }
+.admin .utc { display: none; color: var(--muted); font-size: .75rem; }
+.admin [data-utc] .utc { display: block; }
+/* The pill in the last column does not wrap, so its column has a width of its own. */
+.admin table.rows.history thead th:first-child { width: 7.5rem; }
+.admin table.rows.history thead th:nth-child(2) { width: 30%; }
+.admin table.rows.history thead th:nth-child(5) { width: 8.5rem; }
+.admin table.rows.history th, .admin table.rows.history td { padding-inline: .5rem; vertical-align: top; }
+.admin table.rows.history tbody th { font-weight: 500; }
+.admin table.rows.history td a { color: var(--petroleum); text-decoration: underline; text-underline-offset: .2em; display: inline-block; padding-block: .25rem; }
+.admin table.rows.history td code { display: block; color: var(--muted); }
+.admin table.rows.history .when { font-variant-numeric: tabular-nums; }
+.admin table.rows.history time { display: block; }
+.admin .status.failed { background: var(--rose); color: var(--danger); }
+.admin .people { list-style: none; }
+.admin .people li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; min-height: 2.75rem; }
+.admin .people a { color: var(--petroleum); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+
+@media (max-width: 1279.98px) {
+  .admin .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639.98px) {
+  .admin table.rows.history th, .admin table.rows.history td { padding: .125rem 1rem; }
+}

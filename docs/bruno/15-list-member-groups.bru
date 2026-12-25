@@ -1,0 +1,22 @@
+meta {
+  name: List member groups
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/api/admin/member-groups
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List member groups succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.memberGroups).to.be.an("array");
+  });
+}

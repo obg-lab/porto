@@ -1,6 +1,6 @@
 # Spec 001 — Administrative authentication and user API
 
-**Status:** Implemented and verified with local libSQL. Remote Turso and Azion validation are pending.
+**Status:** Implemented. Verified with local libSQL and, on 2026-12-23, on the deployed Azion function with remote Turso: sign-in, account create/read/edit/delete, role checks, and concurrent creation with one email. The last-owner rule was tested only locally, to avoid risking the real owner. Login rate limiting and the HTTPS redirect are configured in the repository but not yet deployed.
 
 ## Scope
 
@@ -10,7 +10,7 @@ This increment adds no UI, public registration, member sign-in, password recover
 
 ## Authorization
 
-Each account belongs to exactly one group.
+Each account belongs to exactly one group. Other documents call this the **administrative role**, to distinguish it from the member groups in [Spec 004](004-member-access.md).
 
 | Group | Access |
 | --- | --- |
@@ -49,4 +49,4 @@ Installation settings are documented in [`.env.example`](../../.env.example): da
 
 - A local HTTP smoke test applied the migration, seeded the owner, reran the seed without bootstrap credentials, and used a login JWT to list users.
 - [Integration tests](../../tests/admin.test.ts) cover repeatable seeding, JWT use across two API instances without cookies, missing/invalid/expired tokens, group changes taking effect on the next request, restrictions on owner management and self-deletion, and concurrent owner deletion and demotion.
-- Before public deployment, enforce HTTPS and rate limiting on the login route at ingress. Confirm migration and write transaction behavior with remote Turso in the Azion runtime. Browser sessions, MFA, and administrative audit logging are not part of this increment.
+- Before public deployment, enforce HTTPS and rate limiting on the login route at ingress. Migrations through the Azion runtime are not applicable; the operator runs them with `pnpm db:migrate`. Browser sessions, MFA, and administrative audit logging are not part of this increment; see Specs [007](007-authentication-history.md), [008](008-admin-panel.md), and [009](009-multi-factor-authentication.md).

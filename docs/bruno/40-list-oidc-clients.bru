@@ -1,0 +1,24 @@
+meta {
+  name: List OIDC clients
+  type: http
+  seq: 40
+  tags: [
+    oidc-registration
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/admin/oidc/clients?limit=50
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+tests {
+  test("List OIDC clients succeeds", () => {
+    expect(res.status).to.equal(200);
+  });
+}

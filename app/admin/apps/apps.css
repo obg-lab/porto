@@ -1,0 +1,23 @@
+/* Aplicativos (Spec 008). Adds to app/admin/admin.css; the tokens come from there. */
+.admin input[type="checkbox"], .admin input[type="radio"] { width: 1.125rem; height: 1.125rem; min-height: 0; margin: .1875rem 0 0; padding: 0; flex-shrink: 0; accent-color: var(--petroleum); }
+.admin textarea { width: 100%; min-width: 0; padding: .5rem .75rem; background: #fff; color: var(--ink); border: 1px solid var(--field-line); border-radius: .5rem; font: inherit; font-size: 1rem; font-weight: 400; resize: vertical; }
+.admin textarea[aria-invalid="true"], .admin [data-invalid] textarea { border-color: var(--danger); border-width: 2px; }
+.admin fieldset.choices { border: 0; padding: 0; min-width: 0; }
+.admin fieldset.choices legend { font-size: .875rem; font-weight: 600; margin-bottom: .25rem; }
+.admin label.choice { display: flex; align-items: flex-start; gap: .625rem; padding: .625rem 0; min-height: 2.75rem; font-weight: 400; font-size: .9375rem; }
+.admin label.choice small { display: block; color: var(--muted); font-size: .8125rem; }
+.admin .allowed { display: block; }
+.admin .fixed-values { display: grid; gap: .625rem; }
+.admin .fixed-values dt { color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.admin .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.admin .inline-link { color: var(--petroleum); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; display: inline-block; padding-block: .25rem; }
+.admin .receives { display: grid; gap: .625rem; grid-template-columns: minmax(0, 1fr); max-width: 70ch; }
+.admin .form .receives { padding: 1rem; background: var(--ivory); border-radius: .625rem; }
+.admin .receives ul { list-style: none; }
+.admin .receives li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding: .375rem 0; border-top: 1px solid var(--line); }
+.admin .receives li code + code { margin-left: .5rem; }
+.admin .copy-value { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; }
+.admin .copy-label { flex: 1 0 100%; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.admin .copy-value code { flex: 0 1 auto; min-width: 0; padding: .375rem .625rem; background: var(--ivory); border: 1px solid var(--line); border-radius: .5rem; font-size: .875rem; user-select: all; overflow-wrap: anywhere; }
+.admin .secret { max-width: 38rem; }
+.admin table.rows.apps thead th:first-child { width: 30%; }

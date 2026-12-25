@@ -1,0 +1,88 @@
+/* Second factor controls, on the sign-in pages and inside the panel. Same palette as both. */
+.stack, .form { display: grid; gap: .875rem; grid-template-columns: minmax(0, 1fr); font-size: .875rem; line-height: 1.5; color: #172f31; }
+.form { margin-top: .5rem; }
+/* The message that replaces the form keeps its distance from the heading. */
+.stack[role="alert"] { margin-top: .75rem; }
+.stack h2 { font-size: 1.125rem; font-weight: 700; line-height: 1.25; margin-top: .75rem; }
+.stack h2:focus { outline: none; }
+.field { display: grid; gap: .375rem; font-weight: 600; }
+
+.control, .code {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  background: white;
+  color: #172f31;
+  font: inherit;
+  font-weight: 400;
+  font-size: 1rem;
+  border: 1px solid #48615e;
+  border-radius: .5rem;
+  padding: .5rem .75rem;
+}
+.field input.code { font-size: 1.5rem; letter-spacing: .35em; font-variant-numeric: tabular-nums; }
+.field input[aria-invalid="true"], .check input[aria-invalid="true"] { border-color: #8a2526; outline-color: #8a2526; }
+.field input[aria-invalid="true"] { border-width: 2px; }
+/* ui-sdk gives the wrapper a fixed height, which the input would overflow. */
+.field .password { display: flex; gap: .5rem; height: auto; border: 0; padding: 0; min-height: 0; background: transparent; box-shadow: none; }
+.field .password:focus-within { outline: none; box-shadow: none; }
+.field .password button { flex-shrink: 0; min-width: 2.75rem; min-height: 2.75rem; border: 1px solid #48615e; border-radius: .5rem; background: white; color: #123d43; }
+.error { color: #8a2526; font-weight: 400; }
+
+.primary, .secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: .5rem 1.125rem;
+  border: 1px solid transparent;
+  border-radius: .55rem;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primary { background: #123d43; color: white; }
+.primary:hover:not(:disabled) { background: #20535a; }
+.primary:disabled { opacity: .75; cursor: wait; }
+.secondary { background: white; color: #123d43; border-color: #6b827e; justify-self: start; }
+.secondary:hover { background: #e4f0e9; }
+.link { justify-self: start; min-height: 2.75rem; padding: 0; border: 0; background: none; color: #123d43; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.primary:focus-visible, .secondary:focus-visible, .link:focus-visible, .control:focus-visible, .code:focus-visible,
+.check input:focus-visible { outline: 2px solid #1866b3; outline-offset: 2px; }
+
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.status { color: #48615e; }
+.status:empty { display: none; }
+.success { padding: .875rem 1rem; border: 1px solid #b5d2c2; border-radius: .625rem; background: #e4f0e9; color: #245b41; }
+
+.qr { width: min(15rem, 100%); justify-self: center; border: 1px solid #c6d2cc; border-radius: .75rem; overflow: hidden; background: white; }
+.qr svg { display: block; width: 100%; height: auto; }
+.secret, .codes { background: white; border: 1px solid #c6d2cc; border-radius: .625rem; padding: .875rem 1rem; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 1rem; }
+.secret { text-align: center; word-spacing: .25em; text-wrap: balance; }
+.codes { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .375rem 1rem; text-align: center; white-space: nowrap; }
+.check { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; font-weight: 600; }
+.check input { width: 1.25rem; height: 1.25rem; min-height: 0; flex-shrink: 0; accent-color: #123d43; }
+
+.card { display: grid; gap: .75rem; padding: 1.25rem; background: white; border: 1px solid #dde5df; border-radius: .875rem; max-width: 34rem; grid-template-columns: minmax(0, 1fr); font-size: .875rem; }
+.card h2 { font-size: 1.125rem; }
+
+/* Member account forms (Spec 005). */
+.hint { color: #48615e; font-weight: 400; font-size: .8125rem; }
+.field input[readonly] { background: #f6f5ef; border-color: #c6d2cc; color: #48615e; }
+.summary, .notice { padding: .875rem 1rem; border-radius: .625rem; border: 1px solid; overflow-wrap: anywhere; }
+.summary { background: #f9e7e3; border-color: #e3b8b1; color: #8a2526; }
+.summary ul { list-style: none; display: grid; gap: .25rem; }
+.summary a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.notice { background: #faeed4; border-color: #e4cf9d; color: #764603; }
+.summary:focus-visible, .notice:focus-visible, .textLink:focus-visible { outline: 2px solid #1866b3; outline-offset: 2px; }
+.outcome { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; margin-top: 1rem; font-size: .875rem; line-height: 1.5; color: #172f31; overflow-wrap: anywhere; }
+.success h2 { font-size: 1rem; font-weight: 700; }
+/* It takes the focus so that it is read; it is not a control. */
+.success h2:focus { outline: none; }
+.textLink { justify-self: start; display: inline-flex; align-items: center; min-height: 2.75rem; color: #123d43; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; font-size: .875rem; }
+.danger { background: white; color: #942f26; border-color: #942f26; }
+.danger:hover:not(:disabled) { background: #f9e7e3; }
+.intro { margin-top: .75rem; color: #48615e; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.intro + .form { margin-top: 1.25rem; }

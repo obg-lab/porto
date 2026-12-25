@@ -1,0 +1,42 @@
+meta {
+  name: Create invitation
+  type: http
+  seq: 31
+}
+
+docs {
+  `group` defaults to `member`. `delivery` is `failed` when email is not configured or the provider refuses the message. The link is only in the email.
+}
+
+post {
+  url: {{baseUrl}}/api/admin/invitations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "email": "{{invitationEmail}}",
+    "group": "member"
+  }
+}
+
+script:pre-request {
+  bru.setVar("invitationEmail", `bruno-invite-${Date.now()}@example.com`);
+  bru.setVar("invitationId", "");
+}
+
+script:post-response {
+  if (res.status === 201) bru.setVar("invitationId", res.body.invitation.id);
+}
+
+tests {
+  test("Creates a pending invitation", () => {
+    expect(res.status).to.equal(201);
+    expect(res.body.invitation.status).to.equal("pending");
+  });
+}

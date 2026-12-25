@@ -1,0 +1,15 @@
+name: Install the Azion CLI
+description: A pinned release, checked against its published digest. It is not signed in to any account.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: 4.30.0
+        SHA256: d5cef273d07804681e160e263b3cbd2a7e3102681fa8a501fc940e591995dcd2
+      run: |
+        file="$RUNNER_TEMP/azion.deb"
+        curl -fsSL --retry 3 -o "$file" "https://github.com/aziontech/azion/releases/download/$VERSION/azion_${VERSION}_linux_amd64.deb"
+        echo "$SHA256  $file" | sha256sum --check
+        sudo dpkg -i "$file"
+        azion --version

@@ -1,0 +1,23 @@
+meta {
+  name: Cancel invitation
+  type: http
+  seq: 34
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/invitations/{{invitationId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("invitationId")) throw new Error("Run Create invitation first.");
+}
+
+assert {
+  res.status: eq 204
+}

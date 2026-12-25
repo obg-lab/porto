@@ -3,7 +3,7 @@
   "bucket": "porto-20261208174800",
   "preset": "opennextjs",
   "env": "production",
-  "prefix": "20261208180529",
+  "prefix": "20261223191836",
   "rotate-prefix": true,
   "not-first-run": true,
   "function": [

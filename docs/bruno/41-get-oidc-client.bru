@@ -1,0 +1,29 @@
+meta {
+  name: Get OIDC client
+  type: http
+  seq: 41
+  tags: [
+    oidc-registration
+  ]
+}
+
+get {
+  url: {{baseUrl}}/api/admin/oidc/clients/{{oidcClientId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("oidcClientId")) throw new Error("Run Register OIDC client first.");
+}
+
+tests {
+  test("Get OIDC client succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.client).to.not.have.property("client_secret");
+  });
+}

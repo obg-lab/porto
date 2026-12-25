@@ -1,0 +1,31 @@
+meta {
+  name: Rename member group
+  type: http
+  seq: 17
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/member-groups/{{memberGroupId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "{{memberGroupName}} renamed"
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("memberGroupId")) throw new Error("Run Create member group first.");
+}
+
+tests {
+  test("Rename member group succeeds", () => {
+    expect(res.status).to.equal(200);
+  });
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Update resource
+  type: http
+  seq: 13
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/resources/{{resourceId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno Renamed Resource"
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("resourceId")) throw new Error("Run Create resource first.");
+}
+
+tests {
+  test("Update resource succeeds", () => {
+    expect(res.status).to.equal(200);
+  });
+}

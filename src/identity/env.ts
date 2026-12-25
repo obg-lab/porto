@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { log } from "../logging";
 import { credentialsInput } from "./input";
 import { validMcpResource } from "./mcp-oauth";
 
@@ -33,14 +34,26 @@ export function seedCredentials() {
   };
 }
 
+export function historyRetentionDays() {
+  const value = process.env.PORTO_HISTORY_RETENTION_DAYS?.trim() || "180";
+  const days = Number(value);
+  if (!/^\d+$/.test(value) || days < 30 || days > 730) {
+    throw new Error("Missing or invalid PORTO_HISTORY_RETENTION_DAYS. Use a whole number of days from 30 to 730.");
+  }
+  return days;
+}
+
 export function logoutUrls() {
   return (process.env.PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS ?? "").split(",").map((url) => url.trim()).filter(Boolean);
 }
 
 export function mcpOAuthConfig() {
+  // Grants replaced this list; warn operators who still set it.
+  if (process.env.PORTO_OAUTH_MCP_ACCOUNT_IDS !== undefined) {
+    log("warn", "config.ignored_variable", { variable: "PORTO_OAUTH_MCP_ACCOUNT_IDS", replacement: "access grants" });
+  }
   const resource = process.env.PORTO_OAUTH_MCP_RESOURCE_URL?.trim();
   if (!resource) return undefined;
   if (!validMcpResource(resource)) throw new Error("Invalid PORTO_OAUTH_MCP_RESOURCE_URL. See .env.example.");
-  const accountIds = (process.env.PORTO_OAUTH_MCP_ACCOUNT_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean);
-  return { resource, accountIds };
+  return { resource };
 }

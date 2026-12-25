@@ -26,7 +26,7 @@ module.exports = {
   storage: [
     {
       name: 'porto-20261208174800',
-      prefix: '20261208180529',
+      prefix: '20261223191836',
       dir: './.edge/assets',
       workloadsAccess: 'read_write'
     }
@@ -38,7 +38,7 @@ module.exports = {
       type: 'storage',
       attributes: {
         bucket: 'porto-20261208174800',
-        prefix: '20261208180529'
+        prefix: '20261223191836'
       }
     }
   ],
@@ -49,9 +49,51 @@ module.exports = {
       bindings: {
         storage: {
           bucket: 'porto-20261208174800',
-          prefix: '20261208180529'
+          prefix: '20261223191836'
         }
       }
+    }
+  ],
+  firewall: [
+    {
+      name: 'porto',
+      active: true,
+      // Set Rate Limit needs a firewall module; Network Shield is one of them.
+      networkProtection: true,
+      rules: [
+        {
+          // Covers the admin login and the sign-in Server Action. Next.js also
+          // runs a Server Action posted to other page URLs, so every POST counts
+          // except the /oauth/ route handlers, which clients call server to server.
+          // Dots, escapes and backslashes are not exempt: they can change the route.
+          name: 'Limit credential submissions per client IP',
+          active: true,
+          criteria: [
+            {
+              variable: '${request_method}',
+              conditional: 'if',
+              operator: 'is_equal',
+              argument: 'POST'
+            },
+            {
+              variable: '${request_uri}',
+              conditional: 'and',
+              operator: 'does_not_match',
+              argument: '^/oauth/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/?(\\?.*)?$'
+            }
+          ],
+          behaviors: [
+            {
+              type: 'set_rate_limit',
+              attributes: {
+                type: 'minute',
+                limitBy: 'client_ip',
+                averageRateLimit: '20'
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   applications: [
@@ -70,6 +112,26 @@ module.exports = {
       ],
       rules: {
         request: [
+          {
+            name: 'Redirect HTTP to HTTPS',
+            description: 'Never serve the application over plain HTTP',
+            active: true,
+            criteria: [
+              [
+                {
+                  variable: '${uri}',
+                  conditional: 'if',
+                  operator: 'matches',
+                  argument: '^/'
+                }
+              ]
+            ],
+            behaviors: [
+              {
+                type: 'redirect_http_to_https'
+              }
+            ]
+          },
           {
             name: 'Set storage origin for all requests _next_static and set cache policy',
             description:
@@ -184,6 +246,7 @@ module.exports = {
       name: 'porto',
       active: true,
       infrastructure: 1,
+      domains: ['porto-preview.azion.app'],
       deployments: [
         {
           name: 'porto',
@@ -192,7 +255,8 @@ module.exports = {
           strategy: {
             type: 'default',
             attributes: {
-              application: 'porto'
+              application: 'porto',
+              firewall: 'porto'
             }
           }
         }

@@ -1,0 +1,28 @@
+meta {
+  name: Delete OIDC client
+  type: http
+  seq: 44
+  tags: [
+    oidc-registration
+  ]
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/oidc/clients/{{oidcClientId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("oidcClientId")) throw new Error("Run Register OIDC client first.");
+}
+
+tests {
+  test("Delete OIDC client succeeds", () => {
+    expect(res.status).to.equal(204);
+  });
+}

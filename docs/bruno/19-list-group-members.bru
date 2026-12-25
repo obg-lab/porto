@@ -1,0 +1,26 @@
+meta {
+  name: List group members
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/api/admin/member-groups/{{memberGroupId}}/members
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("memberGroupId")) throw new Error("Run Create member group first.");
+}
+
+tests {
+  test("List group members succeeds", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.users).to.be.an("array");
+  });
+}

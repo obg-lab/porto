@@ -1,61 +1,31 @@
 import type { ZodType } from "zod";
-import { currentRequestId, errorCategory, errorDetails, log, withSensitiveValues } from "../logging";
-import { clientInput, createInput, editInput, loginInput } from "./input";
+import { endpoint, headers, json, jsonInput, noContent, parseInput } from "../http";
+import { log, withSensitiveValues } from "../logging";
+import { clientEditInput, clientInput, createInput, editInput, listClientsInput, listUsersInput, adminLoginInput } from "./input";
 import type { createFederation } from "./federation";
 import { type createIdentity, IdentityError } from "./service";
 
-const headers = { "Cache-Control": "no-store" };
-
-async function jsonInput<T>(request: Request, schema: ZodType<T>) {
-  const body = await request.json().catch((error) => {
-    log("debug", "request.json_rejected", { error: errorDetails(error) });
-    return undefined;
-  });
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    log("debug", "request.validation_rejected", {
-      issues: result.error.issues.map((issue) => ({
-        path: issue.path.join("."), code: issue.code, message: issue.message,
-      })),
-    });
-    throw new IdentityError(400, "invalid_input", "Invalid request body.");
+function queryInput<T>(request: Request, schema: ZodType<T>) {
+  const params = [...new URL(request.url).searchParams];
+  if (new Set(params.map(([name]) => name)).size !== params.length) {
+    log("debug", "request.validation_rejected", { reason: "repeated_parameter" });
+    throw new IdentityError(400, "invalid_input", "Invalid query parameters.");
   }
-  log("debug", "request.input_validated");
-  return result.data;
-}
-
-function json(value: unknown, status = 200) {
-  return Response.json(value, { status, headers });
-}
-
-function endpoint<Args extends unknown[]>(run: (...args: Args) => Promise<Response>) {
-  return async (...args: Args) => {
-    try {
-      return await run(...args);
-    } catch (error) {
-      if (error instanceof IdentityError) {
-        log("debug", "request.rejected", { reason: error.code, status: error.status });
-        return Response.json({ error: { code: error.code, message: error.message } }, {
-          status: error.status,
-          headers: error.code === "unauthorized" ? { ...headers, "WWW-Authenticate": "Bearer" } : headers,
-        });
-      }
-      log("error", "admin.unexpected_error", { category: errorCategory(error), error: errorDetails(error) });
-      return json({
-        error: { code: "internal_error", message: "Internal server error.", requestId: currentRequestId() },
-      }, 500);
-    }
-  };
+  return parseInput(Object.fromEntries(params), schema, "Invalid query parameters.");
 }
 
 export function adminApi(identity: ReturnType<typeof createIdentity>) {
   const actor = (request: Request) => identity.authenticate(request.headers.get("authorization"));
   return {
     login: endpoint(async (request: Request) => {
-      const { email, password } = await jsonInput(request, loginInput);
-      return json(await withSensitiveValues([password], () => identity.login(email, password)));
+      const { email, password, totp, recoveryCode } = await jsonInput(request, adminLoginInput);
+      return json(await withSensitiveValues([password, totp, recoveryCode],
+        () => identity.login(email, password, { code: totp, recoveryCode })));
     }),
-    list: endpoint(async (request: Request) => json({ users: await identity.list(await actor(request)) })),
+    list: endpoint(async (request: Request) => {
+      const id = await actor(request);
+      return json(await identity.list(id, queryInput(request, listUsersInput)));
+    }),
     get: endpoint(async (request: Request, id: string) => json({ user: await identity.get(await actor(request), id) })),
     create: endpoint(async (request: Request) => {
       const id = await actor(request);
@@ -65,6 +35,10 @@ export function adminApi(identity: ReturnType<typeof createIdentity>) {
     edit: endpoint(async (request: Request, id: string) => {
       const actorId = await actor(request);
       return json({ user: await identity.edit(actorId, id, await jsonInput(request, editInput)) });
+    }),
+    resetMfa: endpoint(async (request: Request, id: string) => {
+      await identity.resetMfa(await actor(request), id);
+      return noContent();
     }),
     remove: endpoint(async (request: Request, id: string) => {
       await identity.remove(await actor(request), id);
@@ -78,4 +52,26 @@ export function clientRegistrationApi(identity: ReturnType<typeof createIdentity
     const actor = await identity.authenticate(request.headers.get("authorization"));
     return json(await federation.register(actor, await jsonInput(request, clientInput)), 201);
   });
+}
+
+export function clientApi(identity: ReturnType<typeof createIdentity>, clients: ReturnType<typeof createFederation>["clients"]) {
+  const actor = (request: Request) => identity.authenticate(request.headers.get("authorization"));
+  return {
+    list: endpoint(async (request: Request) => {
+      const actorId = await actor(request);
+      return json(await clients.list(actorId, queryInput(request, listClientsInput)));
+    }),
+    get: endpoint(async (request: Request, clientId: string) =>
+      json({ client: await clients.get(await actor(request), clientId) })),
+    edit: endpoint(async (request: Request, clientId: string) => {
+      const actorId = await actor(request);
+      return json({ client: await clients.edit(actorId, clientId, await jsonInput(request, clientEditInput)) });
+    }),
+    replaceSecret: endpoint(async (request: Request, clientId: string) =>
+      json(await clients.replaceSecret(await actor(request), clientId), 201)),
+    remove: endpoint(async (request: Request, clientId: string) => {
+      await clients.remove(await actor(request), clientId);
+      return noContent();
+    }),
+  };
 }

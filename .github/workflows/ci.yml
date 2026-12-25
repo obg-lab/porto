@@ -1,0 +1,126 @@
+# The merge gate. Every check runs on a clean machine without secrets: databases, email and accounts are disposable.
+# Only "CI gate" needs to be a required check; tests/ci.test.ts keeps every job and test suite behind it.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  static:
+    name: Lint, types and migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: The migrations match the schema
+        run: |
+          pnpm db:generate
+          test -z "$(git status --porcelain -- drizzle)" || { git status --porcelain -- drizzle; echo "::error::Run pnpm db:generate and commit the migration."; exit 1; }
+
+  unit:
+    name: Unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm test
+
+  functional:
+    name: Functional tests over HTTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm test:functional
+      - name: Keep the server log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: functional-server-log
+          path: /tmp/porto-functional-failure-*
+          retention-days: 7
+
+  e2e:
+    name: End-to-end tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/azion-cli
+      - name: Get the MCP proof of concept
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: egermano/fastmcp-oauth
+          ref: ffb73f5fd88998a958524d97301e87f8aaac05d2 # The revision in tests/e2e/mcp-access.test.ts.
+          path: .ci/fastmcp-oauth
+          persist-credentials: false
+      - run: pnpm install --frozen-lockfile
+        working-directory: .ci/fastmcp-oauth
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e --test-shard=${{ matrix.shard }}/3
+        env:
+          PORTO_MCP_POC_DIR: .ci/fastmcp-oauth
+      - name: Keep the server log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-server-log-${{ matrix.shard }}
+          path: /tmp/porto-functional-failure-*
+          retention-days: 7
+
+  build:
+    name: Build for Azion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/azion-cli
+      - run: azion build --yes # Runs the Next.js build first.
+      - name: The bundle has the function and the rate limit
+        run: |
+          test -s .edge/functions/worker.js || { find .edge -maxdepth 2; exit 1; }
+          jq -e '[.firewall[] | select(.active) | .rules_engine[] | select(.active) | .behaviors[].type] | index("set_rate_limit") != null' .edge/manifest.json
+
+  gate:
+    name: CI gate
+    if: always()
+    needs: [static, unit, functional, e2e, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'

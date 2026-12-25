@@ -1,0 +1,29 @@
+meta {
+  name: Delete grant
+  type: http
+  seq: 23
+}
+
+docs {
+  Add `?dryRun=true` to the URL to preview the change: it returns `200` with the gained and lost access and saves nothing.
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/grants/{{grantId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("grantId")) throw new Error("Run Create grant first.");
+}
+
+tests {
+  test("Delete grant succeeds", () => {
+    expect(res.status).to.equal(204);
+  });
+}

@@ -31,8 +31,21 @@ Porto should feel dependable as infrastructure and welcoming as a community's fr
 
 See the [appearance editor](https://www.figma.com/design/Hl3qN1BFjUgASgUlKnFDgJ?node-id=2-2379) and the [published member theme](https://www.figma.com/proto/Hl3qN1BFjUgASgUlKnFDgJ?node-id=8-1437). The prototype simulates the theme lifecycle using linked frames; it does not provide a live API or accept uploads.
 
+## Component foundation
+
+Decided on 2026-12-23, when the administration panel was started: `@ui-sdk/react`, already used by the sign-in page, supplies behavior where it has it. Checked against what [Spec 008](specs/008-admin-panel.md) needs:
+
+| Need | Coverage |
+| --- | --- |
+| Forms | `Field`, `Input`, and `PasswordInput` connect labels, descriptions, and server errors. Used. |
+| Dialogs | `AlertDialog` traps and returns focus. Used for destructive confirmations. |
+| Tables | No component. The panel uses native tables that become labelled rows on narrow screens. |
+| Selects in filters and forms | `Select` exists; the panel uses the native `<select>` so filters submit as a plain form and lists of 50 need no popup code. |
+
+Styling is plain CSS scoped to the panel, with the tokens recorded in [DESIGN.md](../DESIGN.md). shadcn/ui and Radix UI are not used.
+
 ## References, not decisions
 
 Evaluate shadcn/ui and Radix UI as component foundations and Tailwind CSS for styling. Look to Linear and Supabase for clarity and information density, Clerk for authentication UX, Discourse Admin for operational settings, and Stripe Dashboard for billing and event history. Add a charting library only when there is data to show and a question the chart can answer.
 
-Open questions include the component foundation, the initial font catalog and logo limits, and whether to support dark mode or theme additional surfaces such as email. These requirements describe the appearance feature; they do not bring checkout or automated billing into the MVP.
+Open questions include the initial font catalog and logo limits, and whether to support dark mode or theme additional surfaces such as email. These requirements describe the appearance feature; they do not bring checkout or automated billing into the MVP.

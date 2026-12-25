@@ -28,7 +28,10 @@ script:pre-request {
   if (!email || password == null || password === "") {
     throw new Error("Configure adminEmail and adminPassword in the active Bruno environment.");
   }
-  req.setBody({ email: String(email), password: String(password) });
+  // The current six-digit code from the authenticator app, or an unused recovery code.
+  const code = String(bru.getEnvVar("adminMfaCode") ?? "").trim();
+  const factor = code && (/^\d{6}$/.test(code) ? { totp: code } : { recoveryCode: code });
+  req.setBody({ email: String(email), password: String(password), ...factor });
 }
 
 script:post-response {

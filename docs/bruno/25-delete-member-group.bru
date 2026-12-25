@@ -1,0 +1,25 @@
+meta {
+  name: Delete member group
+  type: http
+  seq: 25
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/member-groups/{{memberGroupId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("memberGroupId")) throw new Error("Run Create member group first.");
+}
+
+tests {
+  test("Delete member group succeeds", () => {
+    expect(res.status).to.equal(204);
+  });
+}

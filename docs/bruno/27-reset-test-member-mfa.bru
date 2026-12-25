@@ -1,0 +1,23 @@
+meta {
+  name: Reset test member second factor
+  type: http
+  seq: 27
+}
+
+delete {
+  url: {{baseUrl}}/api/admin/users/{{userId}}/mfa
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("userId")) throw new Error("Run Create test member first.");
+}
+
+assert {
+  res.status: eq 204
+}

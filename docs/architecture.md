@@ -9,8 +9,10 @@
 | Data layer | **Drizzle** is the initial choice. Verify the HTTP driver and required atomic operations in the target runtime. |
 | Web | The current starter uses Next.js, TypeScript, and Tailwind CSS. |
 | Deployment | OpenNext on Azion is the first target to validate. Avoid relying on long-running processes and separately verify a self-hosted setup that does not require Azion. |
-| Authentication | Administrators and members share one identity system. [Spec 001](specs/001-admin-api.md) uses Better Auth credentials and stateless Bearer JWTs for the admin API, verified locally. Member sign-in and target-runtime validation are still pending. |
-| Federation | Evaluate a mature OIDC provider in the target runtime first. A custom implementation is not the default. |
+| Authentication | Administrators and members share one identity system. [Spec 001](specs/001-admin-api.md) uses Better Auth credentials and stateless Bearer JWTs for the admin API; [Spec 002](specs/002-federated-sign-in.md) adds browser sign-in. Both work on the deployed Azion function; each spec lists what is still unverified. |
+| Federation | Uses `@better-auth/oauth-provider`, verified in the target runtime. A custom implementation is not the default. |
+| Access model | Porto derives entitlements from manual grants and sends them to each client; the resource enforces them. See [ADR 001](adr/001-access-model.md). |
+| Email | Send through a provider's HTTPS API, starting with Resend. See [ADR 002](adr/002-transactional-email.md). |
 | Installation | One installation per community. Full multi-tenancy is outside the MVP. |
 
 [libSQL](https://github.com/tursodatabase/libsql) is derived from SQLite. Neither HTTP nor Drizzle makes migrations portable to PostgreSQL. For self-hosting, verify installation, migrations, backups, and restores without relying on a managed service account.
@@ -23,8 +25,8 @@ Server Actions and REST handlers are separate entry points to the same applicati
 
 | Surface | Responsibilities and isolation |
 | --- | --- |
-| Auth | Shared identity, credentials, and session handling for administrators and members. Registration, sign-in, sign-out, account recovery, rate limits, and abuse protection. |
-| Admin | Members, groups, roles, entitlements, OIDC clients, and integrations. RBAC, MFA for administrators, and auditing of sensitive actions. |
+| Auth | Shared identity, credentials, and session handling for administrators and members. Invitations, sign-in, sign-out, multi-factor authentication, account recovery, rate limits, and abuse protection. |
+| Admin | Members, member groups, administrative roles, resources, grants, and OIDC clients. RBAC, required MFA, and a history of sensitive actions. |
 | OIDC | Discovery, JWKS, authorization, token exchange, and UserInfo. No dependency on the admin UI; shares the initial deployment. |
 | Member portal (future) | Profile, access status, and links to integrated platforms, with community branding. |
 | Billing (future) | Checkout and customer portal. Stripe is the initial candidate; Lemon Squeezy may follow. A billing outage should not block sign-in. |
@@ -36,8 +38,10 @@ Use route-specific cache and security policies within the shared deployment wher
 
 Authentication establishes who is signed in, not what they can do. Administrators and members use the same account system. Different entry points or branding do not imply separate accounts or authentication systems.
 
-- **Administrative permissions** are granted explicitly. Check the required permission for each administrative operation, including protected reads, on the server. Member registration, groups, plans, and resource entitlements do not confer administrative permissions.
+- **Administrative permissions** are granted explicitly. Check the required permission for each administrative operation, including protected reads, on the server. Member registration, member groups, plans, and resource entitlements do not confer administrative permissions.
 - **Member access** is determined separately by membership and resource entitlements. An administrative role does not implicitly grant access to member-only resources. The same account may have both kinds of access if authorized independently.
+- **Enforcement by connected resources:** Porto authenticates the member, calculates entitlements, and sends each client only the ones linked to it. The resource validates the token and denies protected content when the entitlement is absent. Sign-in succeeds without a grant. For an API, Porto does not issue an access token to an account without an entitlement.
+- **Removing access** takes effect in Porto immediately and in connected clients after a back-channel logout notice, or within the freshness limit in [Spec 004](specs/004-member-access.md#removing-access).
 - Enforce these rules consistently in protected pages, Server Actions, and REST handlers through shared authorization policies. Deny access by default; hiding an admin menu or button is not an authorization check.
 - Keep Porto administrative permissions out of claims sent to connected member resources. Map only the member claims needed by each integration.
 
@@ -65,11 +69,11 @@ For a protected API or a compatible Model Context Protocol (MCP) server, a clien
 - Authorization Code Flow: `/oauth/authorize`, `/oauth/token`; UserInfo: `/oauth/userinfo`. Add revocation and refresh tokens only if a use case requires them.
 - Discovery and JWKS are public and can be cached according to the key rotation policy. Keep session, token, and UserInfo responses out of shared caches. The advertised JWKS URI has no extension so the Azion/OpenNext runtime does not treat it as a static file.
 - Use strict redirect URI validation, PKCE, and atomic redemption of single-use codes. Signing keys must not rely on a single instance's memory. Key rotation must preserve the ability to validate unexpired tokens. Do not log tokens, secrets, or codes.
-- Keep `sub` stable and independent of email. Consider `email`, `email_verified`, `name`, and `preferred_username` based on scope and need. `roles`, `groups`, `entitlements`, and `plan` are application-specific claims. Release them per client rather than sending them to every client by default.
+- Keep `sub` stable and independent of email. Consider `email`, `email_verified`, `name`, and `preferred_username` based on scope and need. `entitlements` is an application-specific claim, released per client and limited to that client's linked resources. Do not send administrative roles, member groups, or plans.
 
 ## Domain model and integrations
 
-Keep identity and sessions (`users`, `accounts`, `sessions`) separate from community membership (`members`) and access rules (groups, roles, and entitlements). Plans describe what is offered, subscriptions track billing status, and entitlements describe what a member can actually access. Start with manual grants and define how billing changes affect access before integrating payments. Record the entity relationships in a dedicated ADR.
+Keep identity and sessions separate from access rules (member groups, resources, and grants). Entitlements describe what a member can actually access and are derived from grants. Start with manual grants. Later, plans describe what is offered, subscriptions track billing status, and a subscription creates and removes grants without changing entitlements or claims. [ADR 001](adr/001-access-model.md) records the entities and their relationships.
 
 Share access rules across interfaces without coupling them to any one interface. Add an access snapshot only if measurements justify it. Group mapping and other Discourse-specific behavior belong in the integration adapter, not the core. Moodle and Frappe LMS are candidates for the second phase; WordPress, Ghost, and custom applications come later.
 

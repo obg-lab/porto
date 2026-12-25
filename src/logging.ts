@@ -6,11 +6,13 @@ type Fields = Record<string, unknown>;
 type Store = { operation: string; requestId: string; method?: string; sensitive: string[] };
 const levels: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 const context = new AsyncLocalStorage<Store>();
-const secretVariables = ["PORTO_BETTER_AUTH_SECRET", "PORTO_DATABASE_AUTH_TOKEN", "PORTO_OWNER_PASSWORD"] as const;
+const secretVariables = ["PORTO_BETTER_AUTH_SECRET", "PORTO_DATABASE_AUTH_TOKEN", "PORTO_OWNER_PASSWORD", "PORTO_EMAIL_API_KEY"] as const;
 const maxDepth = 5;
 const maxString = 16_384;
 const sensitiveKey = /(?:password|passwd|secret|token|authorization|cookie|credentials?|hash|digest)$/i;
 const emailPattern = /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g;
+// The single-use links of Spec 005.
+const linkTokenPattern = /([?&]token=)[^&#\s"'<>]+/gi;
 const bearerPattern = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi;
 
 function environmentSecrets() {
@@ -27,7 +29,8 @@ function allSecrets() {
 function redactString(value: string, secrets: string[]) {
   let result = value;
   for (const secret of secrets) result = result.split(secret).join("[redacted]");
-  result = result.replace(emailPattern, "[email]").replace(bearerPattern, "Bearer [redacted]");
+  result = result.replace(emailPattern, "[email]").replace(bearerPattern, "Bearer [redacted]")
+    .replace(linkTokenPattern, "$1[redacted]");
   return result.length > maxString ? `${result.slice(0, maxString)}…[truncated]` : result;
 }
 
@@ -150,6 +153,25 @@ export function traceSignIn(run: () => Promise<Response | undefined>) {
     } catch (error) {
       log("error", "request.unexpected_error", { category: errorCategory(error), error: errorDetails(error) });
       log("error", "request.completed", { status: 500, durationMs: elapsed() });
+      throw error;
+    }
+  });
+}
+
+/**
+ * For a Server Action that answers with a status: correlates its lines, gives `withSensitiveValues` a request to
+ * work in, and records the outcome. A failure is logged by category only, because a database error's message
+ * carries the query's values. Redirect outside it: Next does that by throwing.
+ */
+export function traceAction<T extends { status: string }>(operation: string, run: () => Promise<T>) {
+  return trace(operation, "POST", async (_, elapsed) => {
+    try {
+      const result = await run();
+      log("info", "request.completed", { outcome: result.status, durationMs: elapsed() });
+      return result;
+    } catch (error) {
+      log("error", "request.unexpected_error", { category: errorCategory(error) });
+      log("error", "request.completed", { outcome: "error", durationMs: elapsed() });
       throw error;
     }
   });

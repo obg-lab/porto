@@ -105,3 +105,16 @@ test("database error codes are categorized instead of being reported as unexpect
   assert.equal(errorCategory(error), "SQL_INPUT_ERROR");
   assert.equal(errorCategory(new TypeError("unknown")), "unexpected");
 });
+
+test("the token of an emailed link and the email API key are redacted anywhere in a log entry", (t) => {
+  const output = t.mock.method(console, "log", () => {});
+  logLevel(t, "info");
+  environment(t, "PORTO_EMAIL_API_KEY", "private-email-key");
+  log("info", "example", {
+    path: "/invite?token=private-link-token", url: "https://porto.example.test/recover?a=1&token=private-link-token#x",
+    note: "key private-email-key",
+  });
+  const text = String(output.mock.calls[0].arguments[0]);
+  assert.doesNotMatch(text, /private-/);
+  assert.match(text, /\/invite\?token=\[redacted\]/);
+});

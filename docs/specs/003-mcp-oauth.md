@@ -1,12 +1,12 @@
 # Spec 003 — OAuth authorization for an MCP resource
 
-Porto acts as the OAuth authorization server; [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) is the resource server; a separately registered confidential client handles the browser callback. The POC grants one scope (`mcp:tools`) for one configured resource. General entitlements, public registration, dynamic client registration, refresh tokens, and immediate revocation of stateless JWTs are out of scope.
+Porto acts as the OAuth authorization server; [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) is the resource server; a separately registered confidential client handles the browser callback. The POC grants one scope (`mcp:tools`) for one configured resource. Public registration, dynamic client registration, refresh tokens, and immediate revocation of stateless JWTs are out of scope.
 
 **Status:** Verified end to end on localhost with Porto in Node development mode and, separately, with both Porto and FastMCP Edge on `azion dev`. The Azion run used a local libSQL HTTP server, loopback HTTPS for the MCP endpoint and callback, and a clean Chromium session. Both discovery documents advertised `/oauth/jwks`, the MCP validated the access token using those keys, and the authenticated tool returned `Hello, Porto!`. Production deployment and real back-channel logout delivery have not been verified.
 
 ## Contract
 
-- Configure the exact resource URL with `PORTO_OAUTH_MCP_RESOURCE_URL` and explicitly permit account IDs in `PORTO_OAUTH_MCP_ACCOUNT_IDS`. No administrative role confers resource access. Access is denied when the list is empty. Setting changes take effect after restart; previously issued tokens may remain valid until expiry.
+- Configure the exact resource URL with `PORTO_OAUTH_MCP_RESOURCE_URL`, then create an `api` resource with that audience and grant it to an account or member group, as [Spec 004](004-member-access.md#mcp-and-other-apis) describes. No administrative role confers resource access, and an account without a grant is denied. A setting change takes effect after restart and a grant change at the next token request; previously issued tokens may remain valid until expiry.
 - Register a confidential client through the [administrative API](../openapi.json) with `resources: [configuredUrl]` and `allowedScopes: ["mcp:tools"]`. Porto persists the client-resource link. Existing OIDC clients get no resource grant. The existing exact redirect and HTTPS back-channel allowlist rules still apply.
 - Discover the issuer at `/.well-known/oauth-authorization-server`. Use `authorization_code`, PKCE `S256`, and `client_secret_basic`. The MCP client sends the exact `resource` in both requests per RFC 8707 and validates `state` and `iss` in the callback. The resource is bound to the single-use authorization code. If the token request omits `resource`, issuance retains the code's bound resource; omission cannot widen its audience. An OIDC-only code cannot acquire an MCP audience.
 - Porto issues a Bearer access token signed with the `RS256` JWKS key, `typ: at+jwt`, exactly one `aud` (the MCP URL), and `iss`, `sub`, `client_id`, `scope`, `iat`, `exp`, and `jti`. Lifetime is at most five minutes. The MCP flow does not request `openid` or issue an ID token. Ordinary OIDC is unchanged; the administrative API does not accept the MCP token.
@@ -18,11 +18,10 @@ Use a disposable local libSQL database with Porto in `pnpm dev` mode. Do not use
 
 ```dotenv
 PORTO_OAUTH_MCP_RESOURCE_URL=http://localhost:3333/mcp
-PORTO_OAUTH_MCP_ACCOUNT_IDS=<test-account-id>
 PORTO_OIDC_BACKCHANNEL_LOGOUT_URLS=https://localhost:4443/backchannel-logout
 ```
 
-Use the Bruno **List users** request to get the stable account ID. Register a new client through **Register OIDC client**, using the following body. The logout URL is a local placeholder for the login-only walkthrough; it does not verify logout delivery. For a logout run, configure a real HTTPS receiver instead.
+Through the [administrative API](../openapi.json), create a resource with `type: "api"` and `audience: "http://localhost:3333/mcp"`, then grant it to the test account. Register a new client through **Register OIDC client**, using the following body. The logout URL is a local placeholder for the login-only walkthrough; it does not verify logout delivery. For a logout run, configure a real HTTPS receiver instead.
 
 ```json
 {
@@ -51,3 +50,23 @@ node --env-file=/path/to/private-client.env scripts/test-mcp-oauth.mjs
 ```
 
 Open `http://127.0.0.1:4100/` in a clean browser and sign in with the allowed Porto account. Success requires the browser and terminal to show `MCP_OAUTH_TEST_OK: Hello, Porto!`. The client checks resource discovery, completes the code exchange, and uses the MCP SDK for `initialize`, `tools/list`, and `hello_name`; no access token is pasted or printed.
+
+## Run the local MCP against a deployed Porto
+
+A deployed Porto accepts only HTTPS resource and callback URLs, while `azion dev` serves HTTP. The test client therefore serves HTTPS on localhost and forwards MCP requests to `azion dev`. This setup has been checked up to the start of sign-in; the authenticated tool call is not yet verified.
+
+1. Create a self-signed certificate for `localhost` outside the repository.
+2. In the deployed Porto, set `PORTO_OAUTH_MCP_RESOURCE_URL=https://localhost:4444/mcp` and restart it. An installation permits one MCP resource, so this replaces any other. Create the `api` resource with that audience and grant it to the test account.
+3. Register a client as described above, with `redirectUris: ["https://localhost:4100/callback"]`, `resources: ["https://localhost:4444/mcp"]`, and a back-channel URL from the deployed allowlist.
+4. Start the POC with `azion dev --port 3333`, setting `OIDC_ISSUER` to the deployed origin, `MCP_RESOURCE_URL=https://localhost:4444/mcp`, `OIDC_REQUIRED_SCOPES=mcp:tools`, and `OIDC_ALGORITHMS=RS256`.
+5. Add these values to the private environment file and start the client with `NODE_EXTRA_CA_CERTS` pointing to the certificate. Do not disable TLS verification.
+
+```dotenv
+PORTO_MCP_TEST_ISSUER=https://<deployed-porto-host>
+PORTO_MCP_TEST_RESOURCE_URL=https://localhost:4444/mcp
+PORTO_MCP_TEST_CALLBACK_URL=https://localhost:4100/callback
+PORTO_MCP_TEST_TLS_CERT=/path/to/cert.pem
+PORTO_MCP_TEST_TLS_KEY=/path/to/key.pem
+```
+
+Open `https://localhost:4100/` and accept the certificate warning for localhost. `PORTO_MCP_TEST_UPSTREAM_URL` overrides the default `http://localhost:3333`.

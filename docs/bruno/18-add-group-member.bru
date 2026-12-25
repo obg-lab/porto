@@ -1,0 +1,30 @@
+meta {
+  name: Add group member
+  type: http
+  seq: 18
+}
+
+docs {
+  Add `?dryRun=true` to the URL to preview the change: it returns `200` with the gained and lost access and saves nothing.
+}
+
+put {
+  url: {{baseUrl}}/api/admin/member-groups/{{memberGroupId}}/members/{{userId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminAccessToken}}
+}
+
+script:pre-request {
+  if (!bru.getVar("memberGroupId")) throw new Error("Run Create member group first.");
+  if (!bru.getVar("userId")) throw new Error("Run Create test member first.");
+}
+
+tests {
+  test("Add group member succeeds", () => {
+    expect(res.status).to.equal(204);
+  });
+}
