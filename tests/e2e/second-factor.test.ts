@@ -23,6 +23,7 @@ import { setting } from "../functional/support";
 import {
   enterSecondFactor, launchChromium, nextCode, setUpSecondFactor, signInToPanel, submitPassword,
 } from "./support";
+import { fromDevServer } from "./page-errors";
 
 const origin = setting("PORTO_TEST_ORIGIN");
 const shots = process.env.PORTO_TEST_SHOTS;
@@ -62,7 +63,9 @@ async function browser(width = 360) {
   const { page } = await chromium.session();
   await page.setViewportSize({ width, height: 800 });
   page.on("request", (request) => addresses.push(request.url()));
-  page.on("pageerror", (error) => errors.push(`${new URL(page.url()).pathname}: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!fromDevServer(error.message)) errors.push(`${new URL(page.url()).pathname}: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource|ERR_FAILED/.test(message.text())) {
       errors.push(`${new URL(page.url()).pathname}: ${message.text().slice(0, 2000)}`);

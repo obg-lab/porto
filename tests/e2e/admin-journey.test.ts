@@ -12,6 +12,7 @@ import { createRelyingParty, relyingPartyServer } from "../../scripts/reference-
 import { startPorto } from "../functional/server";
 import { chooseByKeyboard, mailTo, noSidewaysScroll, shots, tabTo } from "./admin-support";
 import { launchChromium, nextCode } from "./support";
+import { fromDevServer } from "./page-errors";
 
 /** How someone operates the screens: with a mouse, or with nothing but the keyboard. */
 function hands(keyboard: boolean) {
@@ -61,7 +62,9 @@ async function journey(width: number, keyboard: boolean) {
     const open = async () => {
       const { page, counter } = await chromium.session();
       await page.setViewportSize({ width, height: width < 640 ? 740 : 900 });
-      page.on("pageerror", (error) => errors.push(`${new URL(page.url()).pathname}: ${error.message}`));
+      page.on("pageerror", (error) => {
+        if (!fromDevServer(error.message)) errors.push(`${new URL(page.url()).pathname}: ${error.message}`);
+      });
       return { page, counter };
     };
     const { page: owner } = await open();
