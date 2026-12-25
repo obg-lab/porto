@@ -9,7 +9,7 @@
 | Data layer | **Drizzle** is the initial choice. Verify the HTTP driver and required atomic operations in the target runtime. |
 | Web | The current starter uses Next.js, TypeScript, and Tailwind CSS. |
 | Deployment | OpenNext on Azion is the first target to validate. Avoid relying on long-running processes and separately verify a self-hosted setup that does not require Azion. |
-| Authentication | Administrators and members share one identity system. [Spec 001](specs/001-admin-api.md) uses Better Auth credentials and stateless Bearer JWTs for the admin API; [Spec 002](specs/002-federated-sign-in.md) adds browser sign-in. Both work on the deployed Azion function; each spec lists what is still unverified. |
+| Authentication | Administrators and members share one identity system. [Spec 001](specs/001-admin-api.md) uses Better Auth credentials and stateless Bearer JWTs for the admin API; [Spec 002](specs/002-federated-sign-in.md) adds browser sign-in. Both work on the deployed Azion function; [#4](https://github.com/obg-lab/porto/issues/4) lists what is still unverified there. |
 | Federation | Uses `@better-auth/oauth-provider`, verified in the target runtime. A custom implementation is not the default. |
 | Access model | Porto derives entitlements from manual grants and sends them to each client; the resource enforces them. See [ADR 001](adr/001-access-model.md). |
 | Email | Send through a provider's HTTPS API, starting with Resend. See [ADR 002](adr/002-transactional-email.md). |

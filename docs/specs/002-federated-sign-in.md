@@ -1,6 +1,6 @@
 # Spec 002 — Federated sign-in and authentication history
 
-**Status:** Implemented and tested against local libSQL and remote Turso, including sign-in through the Azion local development runtime with compatible test clients. On 2026-12-23, browser sign-in, ID token validation, session reuse, single-use codes, and sign-out also passed on the deployed Azion function with one client. Back-channel logout passed locally, on `next dev` and `azion dev`, with an HTTPS test receiver. Not yet verified: UserInfo and back-channel delivery from the deployed function, and a live Discourse integration.
+**Status:** Done; closed on 2026-12-25. Tested against local libSQL and remote Turso, including sign-in through the Azion local development runtime with compatible test clients. On 2026-12-23, browser sign-in, ID token validation, session reuse, single-use codes, and sign-out also passed on the deployed Azion function with one client. Back-channel logout passed locally, on `next dev` and `azion dev`, with an HTTPS test receiver. [#4](https://github.com/obg-lab/porto/issues/4) covers UserInfo and back-channel delivery from the deployed function. Discourse comes after the MVP.
 
 ## Scope
 

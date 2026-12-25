@@ -1,6 +1,6 @@
 # Spec 009 — Multi-factor authentication
 
-**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium. Setup, sign-in with a code and with a recovery code, and new recovery codes were also checked on `azion dev` with a local `sqld`. Not deployed, and not verified with a physical phone, a screen reader, other browsers, or remote Turso. Members turn it on and off in **Minha conta** ([Spec 005](005-member-accounts.md)).
+**Status:** Done; closed on 2026-12-25. Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium. Setup, sign-in with a code and with a recovery code, and new recovery codes were also checked on `azion dev` with a local `sqld`. Not verified on Azion with remote Turso ([#4](https://github.com/obg-lab/porto/issues/4)), or with a physical phone, a screen reader, or other browsers ([#6](https://github.com/obg-lab/porto/issues/6)). Members turn it on and off in **Minha conta** ([Spec 005](005-member-accounts.md)).
 
 A stolen password must not be enough to administer a community. Administrators must use a second factor; members can choose to.
 

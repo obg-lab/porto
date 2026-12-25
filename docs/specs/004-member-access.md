@@ -1,6 +1,6 @@
 # Spec 004 — Member access
 
-**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-23: integration tests, functional tests over HTTP (`pnpm test:functional`), and end-to-end tests in Chromium (`pnpm test:e2e`) cover every acceptance criterion. The end-to-end run uses a reference OIDC client and the FastMCP POC on `azion dev`. Not deployed or verified on Azion or with the remote database.
+**Status:** Done; closed on 2026-12-25. Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-23: integration tests, functional tests over HTTP (`pnpm test:functional`), and end-to-end tests in Chromium (`pnpm test:e2e`) cover every acceptance criterion. The end-to-end run uses a reference OIDC client and the FastMCP POC on `azion dev`. [#4](https://github.com/obg-lab/porto/issues/4) covers Azion and the remote database.
 
 An administrator decides which resources a member can use, sees why the member has that access, and can take it away. Connected applications receive the result. Terms and the split of responsibilities come from [ADR 001](../adr/001-access-model.md).
 
