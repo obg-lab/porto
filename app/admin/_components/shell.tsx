@@ -34,7 +34,7 @@ export function Shell({ community, items, person, role, children }: {
   return (
     <div className="shell">
       <a className="skip" href="#conteudo">Ir para o conteúdo</a>
-      <div className="sidebar" data-open={open || undefined}
+      <aside className="sidebar" aria-label="Menu do Porto" data-open={open || undefined}
         onKeyDown={(event) => { if (event.key === "Escape") setOpenOn(null); }}>
         <div className="sidebar-head">
           <span className="brand"><PortalMark /> Porto</span>
@@ -67,9 +67,9 @@ export function Shell({ community, items, person, role, children }: {
             <SignOutButton className="button on-dark" />
           </div>
         </div>
-      </div>
+      </aside>
       <div className="content">
-        <p className="topbar">{community}{current ? <> <span aria-hidden="true">/</span> {current.label}</> : null}</p>
+        <header className="topbar">{community}{current ? <> <span aria-hidden="true">/</span> {current.label}</> : null}</header>
         {/* The keyed Fragment is not redundant. When content that is still arriving is the direct child of an
             element, React 19.2 retries the element without going back to its HTML and renders the whole page
             again (error 418); under a function component it gives fields other IDs. It retries a Fragment right. */}

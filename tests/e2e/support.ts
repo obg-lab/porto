@@ -142,13 +142,18 @@ export async function signInToPanel(
 /** WCAG 2.2 AA rules over the page's main region. */
 export async function assertAccessible(page: Page, state: string) {
   await page.addScriptTag({ content: axe.source });
-  const violations = await page.evaluate(async () => {
-    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document.querySelector("main")!, {
-      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+  // Porto has one, light look. A computer in dark mode must not change part of it.
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const violations = await page.evaluate(async () => {
+      const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document.querySelector("main")!, {
+        runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+      });
+      return violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
     });
-    return violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
-  });
-  assert.deepEqual(violations, [], state);
+    assert.deepEqual(violations, [], `${state}, computer in ${colorScheme} mode`);
+  }
+  await page.emulateMedia({ colorScheme: null });
 }
 
 /** The page's frame reaches both sides of a computer's window, and its text and forms stay on screen. */

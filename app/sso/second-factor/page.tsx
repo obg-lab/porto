@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { getRuntime } from "@/src/identity/runtime";
 import { SsoShell } from "../_components/shell";
+import ui from "../mfa/_components/mfa.module.css";
 import { destinationName } from "../_lib/copy";
 import { SecondFactorForm } from "./form";
 
@@ -21,7 +22,7 @@ export default async function SecondFactorPage() {
       <SsoShell>
         <h1>Nenhum login em andamento</h1>
         <p>Para entrar, abra o aplicativo que você quer acessar e escolha a opção de login com Porto.</p>
-        <p><Link href="/sso/sign-in?return_to=%2Fadmin">Entrar na administração</Link></p>
+        <Link className={ui.textLink} href="/sso/sign-in?return_to=%2Fadmin">Entrar na administração</Link>
       </SsoShell>
     );
   }

@@ -53,6 +53,8 @@ test("a new installation shows the steps left and says what resources and groups
   ]);
   assert.ok(!(await page.locator("main").innerText()).includes("sem nenhum acesso"));
   await accessible(page, "overview of a new installation");
+  assert.equal(await page.title(), "Visão geral | Administração | Porto");
+  await page.getByRole("complementary", { name: "Menu do Porto" }).getByText("Marina Prado").waitFor();
   await assertFillsWindow(page, "overview");
   await capture(page, "overview-first-use");
 
@@ -410,4 +412,15 @@ test("the public start page shows only Porto's mark, name and tagline", async ()
   await noSidewaysScroll(page, "start page");
   await assertFillsWindow(page, "start page");
   await capture(page, "start");
+});
+
+test("an address that does not exist gets a page of Porto's own, in Portuguese", async () => {
+  const page = (await domain.chromium.session()).page;
+  assert.equal((await domain.visit(page, "/nao-existe")).status(), 404);
+  await page.getByRole("heading", { level: 1, name: "Página não encontrada" }).waitFor();
+  assert.equal(await page.title(), "Página não encontrada | Porto");
+  await assertAccessible(page, "not found");
+  await assertFillsWindow(page, "not found");
+  await page.getByRole("link", { name: "Ir para Minha conta" }).click();
+  await page.waitForURL(/\/sso\/sign-in\?return_to=%2Faccount$/);
 });

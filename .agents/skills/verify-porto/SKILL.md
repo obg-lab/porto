@@ -90,7 +90,9 @@ pnpm verify cdp                                # prints the port
 
 Exit code 2 means that there are findings, not that the scan failed. The detector is one input to the audit, not the audit. Fix P0 and P1 findings caused by the change before calling it done, and report the others. If the change affects no screen, write "audit: no screen affected" and why.
 
-Known on 2026-12-24, before any later change: `doctor` reports `design-md-sprawl`, `hook-not-installed`, and `design-md-coverage`; the detector reports `overused-font` for Arial in `app/globals.css` and Inter in the panel.
+Known on 2026-12-25, before any later change: `doctor` reports `design-md-sprawl`, `hook-not-installed`, and `design-md-coverage`; the detector reports nothing for `app`.
+
+The tool's browser uses the light setting. Look at a changed screen with the computer in dark mode too: Porto must look the same. The end-to-end accessibility checks run in both.
 
 ## Cleanup
 

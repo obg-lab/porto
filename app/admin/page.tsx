@@ -7,7 +7,7 @@ import { AccessDenied } from "./_components/access-denied";
 import { CheckIcon, MinusIcon } from "./_components/icons";
 import { requireAdmin, services } from "./_server";
 
-export const metadata: Metadata = { title: "Visão geral" };
+export const metadata: Metadata = { title: { absolute: "Visão geral | Administração | Porto" } };
 
 async function Overview({ actorId }: { actorId: string }) {
   const { steps, withoutAccess, failedSignOuts, pendingInvitations } = await loadOverview(await services(), actorId);

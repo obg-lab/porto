@@ -131,13 +131,18 @@ export const review = (page: Page) => page.getByRole("region", { name: /Revisar 
 
 export async function accessible(page: Page, state: string) {
   await page.addScriptTag({ content: axe.source });
-  const violations = await page.evaluate(async () => {
-    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(".admin", {
-      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+  // Porto has one, light look. A computer in dark mode must not change part of it.
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const violations = await page.evaluate(async () => {
+      const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(".admin", {
+        runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+      });
+      return violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
     });
-    return violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
-  });
-  assert.deepEqual(violations, [], state);
+    assert.deepEqual(violations, [], `${state}, computer in ${colorScheme} mode`);
+  }
+  await page.emulateMedia({ colorScheme: null });
 }
 
 export async function noSidewaysScroll(page: Page, state: string) {
