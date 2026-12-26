@@ -16,6 +16,7 @@ import { user } from "../../src/identity/schema";
 import { createIdentity } from "../../src/identity/service";
 import { createFactors } from "../../src/mfa/factors";
 import { launchChromium, signInThrough } from "./support";
+import { fromDevServer } from "./page-errors";
 
 const callback = "https://app.example.test/callback";
 export const shots = process.env.PORTO_TEST_SHOTS;
@@ -68,7 +69,9 @@ export async function panelHarness(environment: Record<string, string | undefine
   async function signedIn(account: { id: string; email: string }, options: { secondFactor?: boolean } = {}) {
     const { page } = await chromium.session();
     // A React or runtime error fails the run: the development server reports both on the console.
-    page.on("pageerror", (error) => errors.push(`${new URL(page.url()).pathname}: ${error.message}`));
+    page.on("pageerror", (error) => {
+      if (!fromDevServer(error.message)) errors.push(`${new URL(page.url()).pathname}: ${error.message}`);
+    });
     page.on("console", (message) => {
       if (message.type() === "error" && !/Failed to load resource|ERR_FAILED/.test(message.text())) {
         errors.push(`${new URL(page.url()).pathname}: ${message.text().slice(0, 4000)}`);

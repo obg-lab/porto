@@ -2,7 +2,7 @@
 
 Porto acts as the OAuth authorization server; [fastmcp-oauth](https://github.com/egermano/fastmcp-oauth) is the resource server; a separately registered confidential client handles the browser callback. The POC grants one scope (`mcp:tools`) for one configured resource. Public registration, dynamic client registration, refresh tokens, and immediate revocation of stateless JWTs are out of scope.
 
-**Status:** Verified end to end on localhost with Porto in Node development mode and, separately, with both Porto and FastMCP Edge on `azion dev`. The Azion run used a local libSQL HTTP server, loopback HTTPS for the MCP endpoint and callback, and a clean Chromium session. Both discovery documents advertised `/oauth/jwks`, the MCP validated the access token using those keys, and the authenticated tool returned `Hello, Porto!`. Production deployment and real back-channel logout delivery have not been verified.
+**Status:** Done; closed on 2026-12-25. Verified end to end on localhost with Porto in Node development mode and, separately, with both Porto and FastMCP Edge on `azion dev`. The Azion run used a local libSQL HTTP server, loopback HTTPS for the MCP endpoint and callback, and a clean Chromium session. Both discovery documents advertised `/oauth/jwks`, the MCP validated the access token using those keys, and the authenticated tool returned `Hello, Porto!`. [#4](https://github.com/obg-lab/porto/issues/4) covers the deployed function and real back-channel delivery.
 
 ## Contract
 

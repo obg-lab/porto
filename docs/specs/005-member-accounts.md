@@ -1,6 +1,6 @@
 # Spec 005 — Member accounts
 
-**Status:** Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium that read the links from the local outbox. The link pages, recovery, password change, and **Minha conta** were also checked on `azion dev` with a local `sqld`. Not deployed: no real email was sent, and it was not verified with a screen reader, a physical phone, other browsers, or remote Turso. The registration frame in Figma was not inspected. Depends on [ADR 002](../adr/002-transactional-email.md).
+**Status:** Done; closed on 2026-12-25. Approved on 2026-12-23. Implemented and accepted on localhost on 2026-12-24, with integration tests, functional tests over HTTP, and end-to-end tests in Chromium that read the links from the local outbox. The link pages, recovery, password change, and **Minha conta** were also checked on `azion dev` with a local `sqld`. No real email was sent ([#5](https://github.com/obg-lab/porto/issues/5)). It was not verified on Azion with remote Turso ([#4](https://github.com/obg-lab/porto/issues/4)), or with a screen reader, a physical phone, or other browsers ([#6](https://github.com/obg-lab/porto/issues/6)). The registration frame in Figma was not inspected. Depends on [ADR 002](../adr/002-transactional-email.md).
 
 A person joins by invitation, chooses their own password, and can recover the account without help from an administrator.
 

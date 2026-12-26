@@ -4,13 +4,24 @@ The MVP lets an owner give a member access to a connected resource, and proves t
 
 ## Where we are
 
-Specs [001](specs/001-admin-api.md), [002](specs/002-federated-sign-in.md), and [003](specs/003-mcp-oauth.md) are implemented. The first two are partly verified on the deployed Azion function; the MCP flow is verified only locally. Each spec's status lists the evidence and the gaps.
+All nine specs, [001](specs/001-admin-api.md) to [009](specs/009-multi-factor-authentication.md), are done and were merged into `main` on 2026-12-25. They were accepted on localhost. Each spec's status lists the evidence.
 
-Finish these before starting new specs:
+What is left is tracked as [issues](https://github.com/obg-lab/porto/issues):
 
-- [x] Fix remote queries failing after about 10 idle seconds. The driver reused an expired server stream; each query now uses its own. Verified with a regression test and a local `sqld` server. It is not deployed, and the failure was never reproduced in production.
-- [ ] Deploy the Azion firewall rule that limits sign-in and password recovery, and the HTTPS redirect, then verify both on Azion.
-- [ ] Verify UserInfo and back-channel logout from the deployed function.
+| Issue | What is left |
+| --- | --- |
+| [#3](https://github.com/obg-lab/porto/issues/3) | Deploy the MVP to Azion and fix the preview's configuration |
+| [#4](https://github.com/obg-lab/porto/issues/4) | Verify the MVP on the deployed Azion function |
+| [#5](https://github.com/obg-lab/porto/issues/5) | Verify a Resend domain and send real emails |
+| [#6](https://github.com/obg-lab/porto/issues/6) | Test with a screen reader, a physical phone, and other browsers |
+| [#7](https://github.com/obg-lab/porto/issues/7) | Review the sign-in limit for people who share a network |
+| [#8](https://github.com/obg-lab/porto/issues/8) | Schedule the history purge |
+| [#9](https://github.com/obg-lab/porto/issues/9) | Write a procedure to rotate the signing keys and the auth secret |
+| [#10](https://github.com/obg-lab/porto/issues/10) | Require the CI gate before merging into `main` |
+| [#11](https://github.com/obg-lab/porto/issues/11) | Choose a license and publish the installation guides |
+| [#2](https://github.com/obg-lab/porto/issues/2) | Finish two details of the panel's detail pages |
+
+Deploy ([#3](https://github.com/obg-lab/porto/issues/3)) comes first: [#4](https://github.com/obg-lab/porto/issues/4) and [#5](https://github.com/obg-lab/porto/issues/5) depend on it.
 
 ## Definition of done
 
@@ -20,14 +31,12 @@ A spec, or a part of one, is done only when its tests pass and its status says w
 
 | Order | Spec | Delivers | Depends on |
 | --- | --- | --- | --- |
-| 1 (done on localhost) | [004 — Member access](specs/004-member-access.md) | Resources, member groups, grants, and the entitlements sent to applications | [ADR 001](adr/001-access-model.md) |
-| 2 (done on localhost) | [006 — OIDC client management](specs/006-oidc-client-management.md) | Edit, disable, and delete applications; replace secrets; link resources | 004 |
-| 3 (done on localhost) | [007 — Authentication and security history](specs/007-authentication-history.md) | A readable history of sign-ins and changes | 004 for the new event fields |
-| 4 (done on localhost) | [009 — Multi-factor authentication](specs/009-multi-factor-authentication.md) | A second factor, required for administrators | Direct sign-in from 008, delivered with it |
-| 5 (done on localhost) | [008 — Administration panel](specs/008-admin-panel.md) | Screens for all of the above | 004, 006, 007, 009 |
-| 6 (done on localhost) | [005 — Member accounts](specs/005-member-accounts.md) | Invitations, password recovery, and **Minha conta** | [ADR 002](adr/002-transactional-email.md) and a Resend account |
-
-All six are done on localhost, none is deployed. Sending real invitations and recovery links needs a Resend account and a verified domain.
+| 1 | [004 — Member access](specs/004-member-access.md) | Resources, member groups, grants, and the entitlements sent to applications | [ADR 001](adr/001-access-model.md) |
+| 2 | [006 — OIDC client management](specs/006-oidc-client-management.md) | Edit, disable, and delete applications; replace secrets; link resources | 004 |
+| 3 | [007 — Authentication and security history](specs/007-authentication-history.md) | A readable history of sign-ins and changes | 004 for the new event fields |
+| 4 | [009 — Multi-factor authentication](specs/009-multi-factor-authentication.md) | A second factor, required for administrators | Direct sign-in from 008, delivered with it |
+| 5 | [008 — Administration panel](specs/008-admin-panel.md) | Screens for all of the above | 004, 006, 007, 009 |
+| 6 | [005 — Member accounts](specs/005-member-accounts.md) | Invitations, password recovery, and **Minha conta** | [ADR 002](adr/002-transactional-email.md) and a Resend account |
 
 Specs 004 and 006 depend on each other at one point: 004 needs a client linked to a resource. Deliver the `accessResourceIds` field from 006 with 004.
 
@@ -45,25 +54,8 @@ Specs 004 and 006 depend on each other at one point: 004 needs a client linked t
 | An administrator can find who signed in and who changed access. | 007, 008 |
 | REST requests do not need the same runtime instance. The browser uses Server Actions, not direct API requests. A successful write invalidates affected cached reads. | All |
 
-## Open runtime checks
-
-The original technical spikes are complete except for these points:
-
-- Server-side cache invalidation after a write on Azion, and the cache rules that apply.
-- Data surviving instance replacement, tested on purpose.
-- An installation that uses neither Azion nor a managed Turso account.
-- Session expiration in the deployed environment.
-
 ## After the MVP
 
 1. **Discourse.** Write its own spec: group mapping, denial in the private area, and an adapter to end sessions, because its native plugin does not receive back-channel logout.
 2. **Plans and billing.** Subscriptions that create and remove grants.
-3. **White-label.** The logo, colors, and fonts described in the [member appearance requirements](design-system.md#member-appearance-requirements).
-
-## Project checklist
-
-- [ ] Check availability and reserve a domain and handles for Porto (GitHub, X, and Instagram).
-- [ ] Select a license (AGPLv3 and Apache 2.0 are options) and decide separately whether to use an open-core model.
-- [ ] Write ADRs for persistence, runtime and deployment, and the OIDC provider as decisions are confirmed. ([Access model](adr/001-access-model.md) and [email](adr/002-transactional-email.md) are written.)
-- [ ] Define the first components and white-label tokens based on the [design direction](design-system.md).
-- [ ] Publish installation, deployment, and Discourse integration guides once the steps are reproducible.
+3. **White-label.** The logo, colors, and fonts described in the [member appearance requirements](design-system.md#member-appearance-requirements), with its first components and tokens.

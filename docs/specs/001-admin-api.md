@@ -1,6 +1,6 @@
 # Spec 001 — Administrative authentication and user API
 
-**Status:** Implemented. Verified with local libSQL and, on 2026-12-23, on the deployed Azion function with remote Turso: sign-in, account create/read/edit/delete, role checks, and concurrent creation with one email. The last-owner rule was tested only locally, to avoid risking the real owner. Login rate limiting and the HTTPS redirect are configured in the repository but not yet deployed.
+**Status:** Done; closed on 2026-12-25. Verified with local libSQL and, on 2026-12-23, on the deployed Azion function with remote Turso: sign-in, account create/read/edit/delete, role checks, and concurrent creation with one email. The last-owner rule was tested only locally, to avoid risking the real owner. Login rate limiting and the HTTPS redirect are configured in the repository; [#4](https://github.com/obg-lab/porto/issues/4) covers checking them on Azion.
 
 ## Scope
 
@@ -26,14 +26,14 @@ See the [OpenAPI reference](../openapi.json) for the full machine-readable contr
 
 | Method and path | JSON request fields | Success |
 | --- | --- | --- |
-| `POST /api/admin/auth/login` | `email`, `password` | `200` with `accessToken`, `tokenType` (`Bearer`), and `expiresIn` (seconds) |
+| `POST /api/admin/auth/login` | `email`, `password`, and either `totp` or `recoveryCode` ([Spec 009](009-multi-factor-authentication.md)) | `200` with `accessToken`, `tokenType` (`Bearer`), and `expiresIn` (seconds) |
 | `GET /api/admin/users` | — | `200` with `users`, ordered by email; owners are omitted for a `community_admin` |
 | `POST /api/admin/users` | `name`, `email`, `password`, `group` | `201` with `user` |
 | `GET /api/admin/users/{id}` | — | `200` with `user` |
 | `PATCH /api/admin/users/{id}` | At least one of `name`, `email`, or `group` | `200` with `user` |
 | `DELETE /api/admin/users/{id}` | — | `204`, no body |
 
-User responses expose only `id`, `name`, `email`, and `group`. Email is trimmed, lowercased, and unique. The account ID does not change when the email changes. Passwords supplied at account creation must be 12–128 characters.
+User responses expose only `id`, `name`, `email`, and `group`, and `mfaEnabled` when read or listed. Email is trimmed, lowercased, and unique. The account ID does not change when the email changes. Passwords supplied at account creation must be 12–128 characters.
 
 API errors use `{ "error": { "code": "...", "message": "..." } }`. Invalid input returns `400`; invalid credentials, an invalid or expired Bearer token, or a token for a deleted account return `401`. A forbidden operation returns `403`, including self-deletion and use of a still-valid token after demotion to `member`. A missing account returns `404`; a `community_admin` reading an owner by ID also receives `404`. Duplicate emails return `409`.
 

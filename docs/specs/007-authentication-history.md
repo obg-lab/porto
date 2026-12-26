@@ -1,6 +1,6 @@
 # Spec 007 — Authentication and security history
 
-**Status:** Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23: functional tests over HTTP cover criteria 1–5, and integration tests cover the purge and 100,000 events. The history screen belongs to [Spec 008](008-admin-panel.md). Not deployed or verified on Azion or with the remote database.
+**Status:** Done; closed on 2026-12-25. Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23: functional tests over HTTP cover criteria 1–5, and integration tests cover the purge and 100,000 events. The history screen belongs to [Spec 008](008-admin-panel.md). [#4](https://github.com/obg-lab/porto/issues/4) covers Azion and the remote database. [#8](https://github.com/obg-lab/porto/issues/8) covers scheduling the purge.
 
 An administrator can answer "did this member sign in?", "why was this person signed out?", and "who changed this access?" without querying the database.
 

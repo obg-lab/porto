@@ -1,6 +1,6 @@
 # Spec 006 — OIDC client management
 
-**Status:** Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23 with integration tests and functional tests over HTTP for every operation and acceptance criterion. Logout delivery to a changed URL is covered only by integration tests. Not deployed or verified on Azion or with the remote database.
+**Status:** Done; closed on 2026-12-25. Approved on 2026-12-23. Implemented and verified on localhost on 2026-12-23 with integration tests and functional tests over HTTP for every operation and acceptance criterion. Logout delivery to a changed URL is covered only by integration tests. [#4](https://github.com/obg-lab/porto/issues/4) covers Azion and the remote database.
 
 [Spec 002](002-federated-sign-in.md) lets an administrator register a client. This spec covers the rest of its life: find it, change it, replace its secret, stop it, and delete it.
 

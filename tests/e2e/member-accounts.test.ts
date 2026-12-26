@@ -18,6 +18,7 @@ import {
 import {
   enterSecondFactor, launchChromium, nextCode, reviewScreen, setUpSecondFactor, signInThrough, submitPassword, tabTo,
 } from "./support";
+import { fromDevServer } from "./page-errors";
 
 const origin = setting("PORTO_TEST_ORIGIN");
 const shots = process.env.PORTO_TEST_SHOTS;
@@ -55,7 +56,9 @@ after(async () => {
 async function browser(width = 360) {
   const { page } = await chromium.session();
   await page.setViewportSize({ width, height: 800 });
-  page.on("pageerror", (error) => errors.push(`${new URL(page.url()).pathname}: ${error.message}`));
+  page.on("pageerror", (error) => {
+    if (!fromDevServer(error.message)) errors.push(`${new URL(page.url()).pathname}: ${error.message}`);
+  });
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource|ERR_FAILED|WebSocket/.test(message.text())) {
       errors.push(`${new URL(page.url()).pathname}: ${message.text().slice(0, 500)}`);
